@@ -17,3 +17,6 @@ The main build and launch instructions are in [README](../README.md) and
 
 Keep DB/SMTP/LLM credentials on the server. Never package real secrets in client
 JARs or commit them into these samples.
+
+DATA-01 install/seed/migration instructions are in [script/README](../script/README.md).
+The pooled JDBC factory uses server DatabaseConfig and UTC connections.
