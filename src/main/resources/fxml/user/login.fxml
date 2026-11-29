@@ -106,7 +106,7 @@
 
                 <HBox alignment="CENTER_RIGHT">
                     <VBox.margin><Insets top="12" /></VBox.margin>
-                    <Button text="Login" onAction="#handleLogin"
+                    <Button fx:id="submitButton" text="Login" onAction="#handleLogin"
                             defaultButton="true"
                             styleClass="auth-submit-button" />
                 </HBox>

@@ -25,9 +25,25 @@ public enum UserRoute {
         "/fxml/user/main_layout.fxml",
         "MyBrand"
     ),
+    CHAT(
+        "/fxml/user/chat.fxml",
+        "MyBrand - Tin nhắn"
+    ),
+    FRIENDS(
+        "/fxml/user/friends.fxml",
+        "MyBrand - Bạn bè"
+    ),
+    GROUPS(
+        "/fxml/user/group_list.fxml",
+        "MyBrand - Nhóm chat"
+    ),
     PROFILE(
         "/fxml/user/profile.fxml",
         "MyBrand - Thông tin cá nhân"
+    ),
+    CHANGE_PASSWORD(
+        "/fxml/user/change_password.fxml",
+        "MyBrand - Đổi mật khẩu"
     );
 
     private final String fxmlPath;
