@@ -32,6 +32,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Validate QA-00 requirements and test case traceability
+        if: runner.os == 'Linux'
+        run: python3 .github/scripts/verify_qa_plan.py
       - name: Build and run unit tests
         run: ./mvnw -B -ntp clean verify
       - name: Check public client configuration
