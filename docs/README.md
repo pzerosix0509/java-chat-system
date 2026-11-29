@@ -1,6 +1,8 @@
 # docs/ — Báo cáo & tài liệu thiết kế
 
-Các file hiện là **template/checklist**, chưa có nội dung.
+Các mẫu báo cáo và checklist nằm trong các thư mục dưới đây. Cách thiết kế
+test, kiểm thử chéo, xử lý bug và nghiệm thu sprint nằm trong
+[Test Plan QA-00](testing/qa-00-test-plan.md).
 
 ```
 docs/
