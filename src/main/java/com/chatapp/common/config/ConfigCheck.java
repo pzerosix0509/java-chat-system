@@ -1,6 +1,6 @@
 package com.chatapp.common.config;
 
-import java.sql.DriverManager;
+import com.chatapp.common.util.DbUtil;
 import java.sql.SQLException;
 import java.util.Arrays;
 
@@ -28,12 +28,8 @@ public final class ConfigCheck {
     }
 
     private static void checkDatabase(DatabaseConfig database) {
-        var properties = new java.util.Properties();
-        properties.setProperty("user", database.username());
-        properties.setProperty("password", database.password());
-        properties.setProperty("connectTimeout", "5");
-        properties.setProperty("socketTimeout", "5");
-        try (var connection = DriverManager.getConnection(database.url(), properties);
+        try (var factory = new DbUtil(database);
+             var connection = factory.getConnection();
              var statement = connection.createStatement()) {
             statement.setQueryTimeout(5);
             try (var result = statement.executeQuery("SELECT 1")) {
