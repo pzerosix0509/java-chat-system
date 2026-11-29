@@ -2,9 +2,13 @@ package com.chatapp.user.controller;
 
 import java.io.IOException;
 
+import com.chatapp.user.auth.AuthFormPresenter;
+import com.chatapp.user.auth.ChatClientAuthGateway;
 import com.chatapp.user.navigation.UserNavigator;
 import com.chatapp.user.navigation.UserRoute;
+import com.chatapp.user.session.UserSession;
 
+import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -34,8 +38,15 @@ public class LoginController {
     private Button brandButton;
 
     @FXML
+    private Button submitButton;
+
+    @FXML
     private Label errorLabel;
 
+    private final UserSession session = UserSession.instance();
+
+    private AuthFormPresenter presenter;
+    private AuthFormPresenter.StateListener stateListener;
     private boolean passwordVisible;
 
     @FXML
@@ -43,6 +54,12 @@ public class LoginController {
         visiblePasswordField.textProperty()
             .bindBidirectional(passwordField.textProperty());
         hideError();
+
+        presenter = new AuthFormPresenter(
+            new ChatClientAuthGateway(), session, Platform::runLater
+        );
+        stateListener = this::applyState;
+        presenter.addStateListener(stateListener);
     }
 
     @FXML
@@ -67,18 +84,8 @@ public class LoginController {
 
     @FXML
     private void handleLogin() {
-        if (usernameField.getText().isBlank()
-            || passwordField.getText().isBlank()) {
-
-            errorLabel.setText(
-                "Vui lòng nhập tên đăng nhập và mật khẩu."
-            );
-            errorLabel.setVisible(true);
-            errorLabel.setManaged(true);
-            return;
-        }
-
-        navigate(UserRoute.MAIN_LAYOUT);
+        hideError();
+        presenter.login(usernameField.getText(), passwordField.getText());
     }
 
     @FXML
@@ -89,6 +96,24 @@ public class LoginController {
     @FXML
     private void handleRegister() {
         navigate(UserRoute.REGISTER);
+    }
+
+    private void applyState(AuthFormPresenter.State state, String error) {
+        submitButton.setDisable(state == AuthFormPresenter.State.PROCESSING);
+        if (state == AuthFormPresenter.State.FAILED) {
+            showError(error);
+        } else if (state == AuthFormPresenter.State.SUCCEEDED) {
+            hideError();
+            navigate(UserRoute.MAIN_LAYOUT);
+        } else {
+            hideError();
+        }
+    }
+
+    private void showError(String message) {
+        errorLabel.setText(message == null ? "" : message);
+        errorLabel.setVisible(true);
+        errorLabel.setManaged(true);
     }
 
     private void hideError() {
@@ -109,7 +134,7 @@ public class LoginController {
                 UserNavigator.show(stage, route);
             }
         } catch (IOException exception) {
-            exception.printStackTrace();
+            showError("Không thể mở màn hình: " + exception.getMessage());
         }
     }
 }

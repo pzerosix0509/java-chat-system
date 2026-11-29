@@ -67,6 +67,14 @@
 
                 <VBox spacing="5">
                     <VBox.margin><Insets top="20" /></VBox.margin>
+                    <Label text="Họ và tên" styleClass="auth-field-label" />
+                    <TextField fx:id="fullNameField"
+                               promptText="Nguyễn Văn A"
+                               styleClass="auth-input" />
+                </VBox>
+
+                <VBox spacing="5">
+                    <VBox.margin><Insets top="20" /></VBox.margin>
                     <Label text="Username" styleClass="auth-field-label" />
                     <TextField fx:id="usernameField"
                                promptText="Enter your username"
@@ -93,7 +101,7 @@
                 </VBox>
 
                 <Label fx:id="errorLabel"
-                       text="Your password does not match"
+                       text=""
                        visible="false" managed="false"
                        styleClass="auth-error-text">
                     <VBox.margin><Insets top="6" /></VBox.margin>
@@ -101,7 +109,7 @@
 
                 <HBox alignment="CENTER_RIGHT">
                     <VBox.margin><Insets top="14" /></VBox.margin>
-                    <Button text="Register" onAction="#handleRegister"
+                    <Button fx:id="submitButton" text="Register" onAction="#handleRegister"
                             defaultButton="true"
                             styleClass="auth-submit-button" />
                 </HBox>

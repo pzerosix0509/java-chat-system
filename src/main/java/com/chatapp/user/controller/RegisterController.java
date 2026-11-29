@@ -2,9 +2,13 @@ package com.chatapp.user.controller;
 
 import java.io.IOException;
 
+import com.chatapp.user.auth.AuthFormPresenter;
+import com.chatapp.user.auth.ChatClientAuthGateway;
 import com.chatapp.user.navigation.UserNavigator;
 import com.chatapp.user.navigation.UserRoute;
+import com.chatapp.user.session.UserSession;
 
+import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -21,10 +25,16 @@ public class RegisterController {
     private TextField usernameField;
 
     @FXML
+    private TextField fullNameField;
+
+    @FXML
     private PasswordField passwordField;
 
     @FXML
     private PasswordField confirmPasswordField;
+
+    @FXML
+    private Button submitButton;
 
     @FXML
     private Label errorLabel;
@@ -32,24 +42,32 @@ public class RegisterController {
     @FXML
     private Button brandButton;
 
+    private final UserSession session = UserSession.instance();
+
+    private AuthFormPresenter presenter;
+    private AuthFormPresenter.StateListener stateListener;
+
     @FXML
     private void initialize() {
-        errorLabel.setVisible(false);
-        errorLabel.setManaged(false);
+        hideError();
+
+        presenter = new AuthFormPresenter(
+            new ChatClientAuthGateway(), session, Platform::runLater
+        );
+        stateListener = this::applyState;
+        presenter.addStateListener(stateListener);
     }
 
     @FXML
     private void handleRegister() {
-        if (!passwordField.getText()
-            .equals(confirmPasswordField.getText())) {
-
-            errorLabel.setText("Your password does not match");
-            errorLabel.setVisible(true);
-            errorLabel.setManaged(true);
-            return;
-        }
-
-        navigate(UserRoute.MAIN_LAYOUT);
+        hideError();
+        presenter.register(
+            fullNameField.getText(),
+            usernameField.getText(),
+            emailField.getText(),
+            passwordField.getText(),
+            confirmPasswordField.getText()
+        );
     }
 
     @FXML
@@ -59,7 +77,31 @@ public class RegisterController {
 
     @FXML
     private void handleBrand() {
-        navigate(UserRoute.MAIN_LAYOUT);
+        navigate(UserRoute.LOGIN);
+    }
+
+    private void applyState(AuthFormPresenter.State state, String error) {
+        submitButton.setDisable(state == AuthFormPresenter.State.PROCESSING);
+        if (state == AuthFormPresenter.State.FAILED) {
+            showError(error);
+        } else if (state == AuthFormPresenter.State.SUCCEEDED) {
+            hideError();
+            navigate(UserRoute.LOGIN);
+        } else {
+            hideError();
+        }
+    }
+
+    private void showError(String message) {
+        errorLabel.setText(message == null ? "" : message);
+        errorLabel.setVisible(true);
+        errorLabel.setManaged(true);
+    }
+
+    private void hideError() {
+        errorLabel.setText("");
+        errorLabel.setVisible(false);
+        errorLabel.setManaged(false);
     }
 
     private void navigate(UserRoute route) {
@@ -68,13 +110,9 @@ public class RegisterController {
                 .getScene()
                 .getWindow();
 
-            if (route == UserRoute.MAIN_LAYOUT) {
-                UserNavigator.showMain(stage, false);
-            } else {
-                UserNavigator.show(stage, route);
-            }
+            UserNavigator.show(stage, route);
         } catch (IOException exception) {
-            exception.printStackTrace();
+            showError("Không thể mở màn hình: " + exception.getMessage());
         }
     }
 }

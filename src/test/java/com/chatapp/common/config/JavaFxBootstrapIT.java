@@ -4,10 +4,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.chatapp.admin.AdminApp;
 import com.chatapp.user.UserApp;
+import com.chatapp.user.navigation.UserNavigator;
+import com.chatapp.user.navigation.UserRoute;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import javafx.application.Platform;
+import javafx.fxml.FXMLLoader;
+import javafx.scene.Parent;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -21,13 +26,18 @@ class JavaFxBootstrapIT {
 
     @BeforeAll
     static void startToolkit() throws Exception {
-        CountDownLatch started = new CountDownLatch(1);
-        Platform.startup(() -> {
-            Platform.setImplicitExit(false);
-            toolkitStarted = true;
-            started.countDown();
-        });
-        assertTrue(started.await(20, TimeUnit.SECONDS), "JavaFX toolkit did not start");
+        try {
+            Platform.runLater(() -> { });
+            return; // Toolkit already initialized by another UI test class.
+        } catch (IllegalStateException notStarted) {
+            CountDownLatch started = new CountDownLatch(1);
+            Platform.startup(() -> {
+                Platform.setImplicitExit(false);
+                toolkitStarted = true;
+                started.countDown();
+            });
+            assertTrue(started.await(20, TimeUnit.SECONDS), "JavaFX toolkit did not start");
+        }
     }
 
     @AfterAll
@@ -67,6 +77,28 @@ class JavaFxBootstrapIT {
                 assertNotNull(stage.getScene().getRoot());
             } finally {
                 stage.close();
+            }
+        });
+    }
+
+    @Test
+    void userShellAndNavigationFxmlLoadWithoutNetwork() throws Exception {
+        onFxThread(() -> {
+            FXMLLoader shell = UserNavigator.createLoader(
+                UserRoute.MAIN_LAYOUT.getFxmlPath()
+            );
+            assertNotNull(shell.load());
+            assertNotNull(shell.getController());
+
+            for (UserRoute route : List.of(
+                UserRoute.CHAT,
+                UserRoute.FRIENDS,
+                UserRoute.GROUPS,
+                UserRoute.PROFILE,
+                UserRoute.CHANGE_PASSWORD
+            )) {
+                Parent page = UserNavigator.createLoader(route.getFxmlPath()).load();
+                assertNotNull(page, "FXML failed: " + route.getFxmlPath());
             }
         });
     }
