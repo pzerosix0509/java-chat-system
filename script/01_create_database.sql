@@ -1,9 +1,12 @@
--- =====================================================================
--- 01_create_database.sql  [PLACEHOLDER]
--- Muc dich: Tao database chat_app_db (PostgreSQL 17; xem database/Dockerfile).
--- Tham khao: ../database/sql/chat_app_schema.sql (da co san)
--- =====================================================================
-
--- Tu database postgres: CREATE DATABASE chat_app_db OWNER chat_app;
---   psql -h localhost -U postgres -c "CREATE DATABASE chat_app_db OWNER chat_app;"
--- Khong co "CREATE DATABASE IF NOT EXISTS" hay "USE" trong PostgreSQL.
+-- Run against postgres as a role allowed to CREATE DATABASE.
+-- Defaults match release/server.example.properties. Override with psql -v.
+\set ON_ERROR_STOP on
+\if :{?db_name}
+\else
+  \set db_name chat_app_db
+\endif
+\if :{?db_owner}
+\else
+  \set db_owner chat_app
+\endif
+CREATE DATABASE :"db_name" OWNER :"db_owner" ENCODING 'UTF8' TEMPLATE template0;

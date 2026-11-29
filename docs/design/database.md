@@ -1,4 +1,4 @@
-# Thiết kế cơ sở dữ liệu — placeholder
+# Thiết kế cơ sở dữ liệu
 
 > Chi tiết thiết kế đã có tại `../../database/sql/README.md`.
 > Script tạo bảng: `../../database/sql/chat_app_schema.sql`.
@@ -20,3 +20,8 @@
 - [ ] Export ERD (PNG/SVG) vào `erd/`.
 - [ ] Đối chiếu tên entity Java với tên cột trong script.
 - [ ] Tạo view thống kê cho 4 màn hình báo cáo của admin.
+
+Rà soát DATA-01, public key và quy ước liên module nằm tại [contract](../data-01-contract.md).
+Kiểm thử DB thật và migration nằm tại [test plan](../testing/data-01-test-cases.md).
+
+Chi tiết audit 19 bảng và các điểm cần phối hợp nằm tại [schema review](data-01-schema-review.md).

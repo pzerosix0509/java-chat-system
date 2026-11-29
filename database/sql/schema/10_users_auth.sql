@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS users (
     gender VARCHAR(20) NOT NULL DEFAULT 'PREFER_NOT_TO_SAY',
     email VARCHAR(254) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
+    public_key BYTEA,
+    public_key_algorithm VARCHAR(80),
     status VARCHAR(10) NOT NULL DEFAULT 'ACTIVE',
     created_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -27,6 +29,19 @@ CREATE TABLE IF NOT EXISTS users (
     CONSTRAINT chk_users_deleted_at CHECK (
       (status = 'DELETED' AND deleted_at IS NOT NULL)
       OR (status <> 'DELETED' AND deleted_at IS NULL)
+    ),
+    CONSTRAINT chk_users_public_key CHECK (
+        (
+            public_key IS NULL
+            AND public_key_algorithm IS NULL
+        )
+        OR
+        (
+            public_key IS NOT NULL
+            AND octet_length(public_key) > 0
+            AND public_key_algorithm IS NOT NULL
+            AND length(btrim(public_key_algorithm)) > 0
+        )
     )
 );
 

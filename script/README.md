@@ -1,32 +1,89 @@
-# script/ — Script tạo cơ sở dữ liệu
+# Cài database và dữ liệu demo DATA-01
 
-Thư mục nộp bài theo yêu cầu (Phiên bản 1 & 2). Các file `.sql` hiện là **placeholder**.
+PostgreSQL 17, UTF-8, công cụ `psql`. Chủ sở hữu bảng cần quyền tạo extension
+`pgcrypto`. Schema gốc được sửa tại `database/sql/schema/`. File `02` và `05`
+là bản đóng gói cho bài nộp. Sau khi sửa nguồn, đồng bộ thủ công và chạy bộ test
+để kiểm tra hai bản còn khớp. Thư mục `script/` có thể được copy riêng để nộp.
 
-Nguồn thiết kế CSDL đã có sẵn tại:
-- `../database/sql/chat_app_schema.sql` — script đầy đủ cho PostgreSQL 17 (`psql`, pgcrypto).
-- `../database/sql/README.md` — thuyết minh thiết kế, ràng buộc nghiệp vụ, các query mẫu.
+## Tạo DB mới
 
-## Cách dùng khi đã implement
+Các lệnh dưới đây chạy từ thư mục gốc repo. Role `chat_app` cần được tạo trước
+bằng tài khoản quản trị, đặt mật khẩu tương tác bằng `\password chat_app`.
+Mật khẩu kết nối được cung cấp bằng prompt hoặc `.pgpass` riêng của máy.
 
-1. Tạo `chat_app_db` (hoặc dùng `docker build -t chatapp-postgres ./database` rồi
-   chạy container để import schema tự động).
-2. Chạy `02_create_tables.sql` → tạo bảng.
-3. Chạy `03_add_constraints.sql` → khóa ngoại / index bổ sung (nếu tách riêng).
-4. `04_sample_data.sql` → dữ liệu mẫu (phục vụ demo/chụp ảnh).
-5. `05_views_and_reports.sql` → view phục vụ các màn hình thống kê của admin.
-6. `06_utility_queries.sql` → truy vấn tiện ích.
+```powershell
+psql -h localhost -U postgres -d postgres -c "CREATE ROLE chat_app LOGIN;"
+psql -h localhost -U postgres -d postgres
+# Trong psql, chạy \password chat_app rồi \q.
+psql -h localhost -U postgres -d postgres -f script/01_create_database.sql
+psql -h localhost -U chat_app -d chat_app_db -f script/install.sql
+psql -h localhost -U chat_app -d chat_app_db -f script/06_utility_queries.sql
+```
 
-> Có thể gộp lại thành một file duy nhất khi nộp, miễn vẫn nằm trong `script/`.
+`01` tạo `chat_app_db`, chạy một lần. Có thể đổi tên và owner bằng
+`-v db_name=ten_db -v db_owner=ten_role`. Lệnh CREATE DATABASE chạy ngoài transaction.
+`install.sql` dùng `\ir`, chạy lần lượt `02`, `03`, `05`, `04` từ vị trí file.
+Đường dẫn include vẫn đúng khi terminal ở thư mục khác. `02` tạo bảng, ràng buộc,
+index và trigger trong một transaction. `03` ghi nhận các ràng buộc đã tạo.
+`05` tạo view. `04` nạp seed trong một transaction riêng.
+`ON_ERROR_STOP` khiến lỗi làm psql thoát với mã khác 0. Khi install bị ngắt,
+sửa nguyên nhân rồi chạy lại install trên DB demo đó.
 
-## Mapping bảng → chức năng
+## Dữ liệu demo
 
-| Nhóm bảng | Phục vụ |
-|---|---|
-| `users`, `roles`, `user_roles`, `password_reset_tokens` | Đăng ký, đăng nhập, quản lý tài khoản, khởi tạo lại mật khẩu |
-| `login_history`, `user_sessions` | Lịch sử đăng nhập, trạng thái online/offline, người dùng hoạt động |
-| `friendships`, `friend_requests`, `user_blocks` | Bạn bè, yêu cầu kết bạn, block, số lượng bạn bè ( bạn của bạn ) |
-| `conversations`, `direct_conversations`, `chat_groups`, `conversation_members` | Chat 1-1, nhóm chat, thành viên & admin nhóm |
-| `messages`, `message_hidden_for`, `conversation_clear_markers` | Lịch sử chat, xóa 1/vài dòng, xóa toàn bộ lịch sử, tìm kiếm |
-| `conversation_key_envelopes` | Mã hóa nhóm (Facebook-style), xoay khóa khi thêm/xóa thành viên |
-| `spam_reports` | Báo cáo spam + khóa tài khoản từ admin |
-| `llm_usage_logs` | Log lượt gọi LLM gợi ý/chỉnh sửa tin nhắn |
+Chỉ dùng seed trong DB phát triển/demo biệt lập. Các tài khoản `demo_admin`,
+`demo_an`, `demo_binh`, `demo_chi`, `demo_locked` cùng mật khẩu `DemoChat@2026`.
+Mật khẩu được lưu bằng Argon2id, đã có test kiểm chứng bằng Password4j.
+`demo_admin` có ADMIN. Bốn tài khoản còn lại có USER; `demo_locked` đang LOCKED.
+
+Bộ seed có 5 user, 2 tình bạn, 1 lời mời chờ, 1 block, 1 chat riêng, 2 nhóm,
+8 dòng thành viên, 6 tin nhắn, 1 spam report, 1 tin bị ẩn, 1 mốc xóa lịch sử,
+23 session đã kết thúc ở 2025–11/2026, 23 log đăng nhập, 2 reset token và 1 log LLM.
+Metadata log LLM chỉ minh họa dữ liệu báo cáo. Integration test đăng nhập thật
+và gọi LLM thật được nghiệm thu trong các issue tính năng tương ứng.
+
+Nhóm `[DATA-01] Encrypted demo` có khóa phiên bản 1 và 2. Chi rời nhóm trước
+tin phiên bản 2 và chỉ có envelope phiên bản 1. Có 5 envelope thực sự mở được,
+2 ciphertext AES-256-GCM và public key RSA-3072 thật. Private key demo được công
+khai riêng trong `src/test/resources/data01/crypto-fixture.properties` để tester
+kiểm chứng. Các khóa này dành riêng cho test; tài khoản thật cần client tạo khóa mới.
+Server DB chỉ chứa public key, envelope và ciphertext.
+
+Chạy lại `04_sample_data.sql` giữ nguyên các bản ghi seed trên DB demo chưa bị
+thay đổi bởi các luồng nghiệp vụ. Các lần seed đồng thời được tuần tự hóa bằng
+transaction advisory lock. Sequence identity có thể tăng dù số dòng giữ nguyên.
+Seed dùng mốc thời gian cố định để kết quả kiểm thử ổn định.
+
+## Nâng cấp DB cũ
+
+Sao lưu DB và dừng server ứng dụng trước khi nâng cấp. Xác định schema nguồn.
+DB PostgreSQL trước các cột ngữ cảnh LLM chạy `001`, rồi `002`. DB đã có các cột
+LLM và còn thiếu public key/ràng buộc mới chạy `002`.
+
+```powershell
+psql -h localhost -U chat_app -d chat_app_db -f script/migrations/001_add_llm_usage_context.sql
+psql -h localhost -U chat_app -d chat_app_db -f script/migrations/002_update_auth_and_conversation_constraints.sql
+```
+
+DB mới từ schema hiện tại đã có các thay đổi này. CREATE TABLE IF NOT EXISTS
+giữ nguyên bảng đang tồn tại, do đó chạy lại `02` không thay thế quy trình migration.
+Migration `002` kiểm tra sai loại hội thoại, phiên bản khóa và dữ liệu tin nhắn.
+Nếu gặp vi phạm, transaction rollback và thông báo để chủ dữ liệu xử lý.
+Mỗi migration có thể chạy lại; bộ test kiểm tra dữ liệu được bảo toàn.
+
+## Kiểm chứng độc lập
+
+Xem `docs/testing/data-01-test-cases.md`. Script kiểm thử cần Python 3, `psql`
+và PostgreSQL 17. Role kiểm thử cần CREATEDB. Script tự tạo tên DB riêng.
+
+```powershell
+$env:PGHOST='127.0.0.1'
+$env:PGPORT='5432'
+$env:PGUSER='tai_khoan_kiem_thu'
+$env:PGPASSWORD='<mat-khau-kiem-thu>'
+python .github/scripts/verify_database.py --keep-databases
+```
+
+Log và SHA-256 các file SQL nằm trong `target/data01-evidence/`.
+Trong PostgreSQL thật, cần dùng thêm ca âm để chứng minh constraint từ chối dữ liệu.
+Tester ghi trạng thái độc lập theo QA-00. Báo cáo developer dùng để bàn giao review.

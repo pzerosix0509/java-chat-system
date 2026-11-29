@@ -18,8 +18,17 @@ CREATE TABLE IF NOT EXISTS messages (
     CONSTRAINT chk_message_type CHECK (message_type IN ('TEXT','SYSTEM')),
     CONSTRAINT fk_message_sender_membership FOREIGN KEY (conversation_id, sender_id) REFERENCES conversation_members(conversation_id, user_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
     CONSTRAINT chk_message_content CHECK (
-      (ciphertext IS NULL AND body_text IS NOT NULL AND nonce IS NULL AND key_version IS NULL)
-      OR (ciphertext IS NOT NULL AND body_text IS NULL AND nonce IS NOT NULL AND encryption_algorithm IS NOT NULL AND key_version IS NOT NULL)
+      ( body_text IS NOT NULL
+        AND ciphertext IS NULL
+        AND nonce IS NULL
+        AND encryption_algorithm IS NULL
+        AND key_version IS NULL)
+      OR (body_text IS NULL
+        AND ciphertext IS NOT NULL
+        AND nonce IS NOT NULL
+        AND encryption_algorithm IS NOT NULL
+        AND key_version IS NOT NULL
+        AND key_version > 0)
     ),
     CONSTRAINT chk_message_edit_time CHECK (edited_at IS NULL OR edited_at >= created_at),
     CONSTRAINT chk_message_delete_time CHECK (deleted_at IS NULL OR deleted_at >= created_at)

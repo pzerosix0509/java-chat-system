@@ -81,7 +81,7 @@ Hoặc trong phiên `psql` đang kết nối tới `chat_app_db`:
 \i chat_app_schema.sql
 ```
 
-`chat_app_schema.sql` dùng `\ir` để include các file theo đường dẫn của chính nó, nên chạy được từ mọi thư mục; `\set ON_ERROR_STOP on` giúp dừng ngay khi có lỗi. Có thể chạy từng file theo thứ tự số nếu cần migration/debug. Các file dùng `IF NOT EXISTS` (view dùng `CREATE OR REPLACE`, trigger dùng `DROP TRIGGER IF EXISTS`) nên có thể chạy lại an toàn trong môi trường phát triển.
+`chat_app_schema.sql` dùng `\ir` để include các file theo đường dẫn của chính nó, nên chạy được từ mọi thư mục; `\set ON_ERROR_STOP on` giúp dừng ngay khi có lỗi. Có thể chạy từng file theo thứ tự số. Chạy lại DDL giữ dữ liệu đã có; để nâng cấp cấu trúc bảng đang tồn tại, chạy migration phù hợp với phiên bản nguồn.
 
 Nếu database cũ đã được tạo trước khi bổ sung ngữ cảnh LLM, chạy một lần `migrations/001_add_llm_usage_context.sql` bằng `psql -f`. Không chạy migration này trên database mới vì các cột và khóa ngoại đã có sẵn trong `schema/50_reports_and_llm.sql`.
 
@@ -113,3 +113,15 @@ docker exec chatapp-db pg_isready -U chat_app -d chat_app_db
 - Khi người dùng bị khóa, chấm dứt các session đang hoạt động.
 - Khi report spam, xác minh reporter và người bị report có liên quan đến hội thoại/tin nhắn đó.
 - Thao tác nhiều bảng (accept friend request, block, tạo nhóm, đổi khóa) phải nằm trong transaction.
+
+## DATA-01
+
+Bộ script nộp độc lập, seed, quy trình DB mới và nâng cấp DB cũ nằm tại
+[script/README](../../script/README.md). Các lựa chọn enum/DTO/UTC/public key
+và mục chờ owner review nằm tại [contract DATA-01](../../docs/data-01-contract.md).
+Migration 002 thêm public key, ràng buộc phiên bản khóa/nội dung tin và loại
+hội thoại của bảng con. Migration chỉ dùng sau khi đã xác định schema nguồn.
+DbUtil nhận DatabaseConfig ở server, cấp Connection qua HikariCP, đặt UTC và
+cung cấp inTransaction. DAO bind tất cả dữ liệu bằng PreparedStatement, đóng
+statement/result/connection bằng try-with-resources. Các DAO cùng transaction
+phải dùng connection được truyền vào.
