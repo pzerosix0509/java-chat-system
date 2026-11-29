@@ -3,12 +3,13 @@
 Thư mục nộp bài theo yêu cầu (Phiên bản 1 & 2). Các file `.sql` hiện là **placeholder**.
 
 Nguồn thiết kế CSDL đã có sẵn tại:
-- `../database/sql/chat_app_schema.sql` — script đầy đủ (MySQL 8, utf8mb4, InnoDB).
+- `../database/sql/chat_app_schema.sql` — script đầy đủ cho PostgreSQL 17 (`psql`, pgcrypto).
 - `../database/sql/README.md` — thuyết minh thiết kế, ràng buộc nghiệp vụ, các query mẫu.
 
 ## Cách dùng khi đã implement
 
-1. Chạy `01_create_database.sql` → tạo `chat_app_db`.
+1. Tạo `chat_app_db` (hoặc dùng `docker build -t chatapp-postgres ./database` rồi
+   chạy container để import schema tự động).
 2. Chạy `02_create_tables.sql` → tạo bảng.
 3. Chạy `03_add_constraints.sql` → khóa ngoại / index bổ sung (nếu tách riêng).
 4. `04_sample_data.sql` → dữ liệu mẫu (phục vụ demo/chụp ảnh).

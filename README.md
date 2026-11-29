@@ -33,6 +33,22 @@ macOS/Linux dùng `./mvnw` thay cho `.\mvnw.cmd`, cùng tham số.
 Build chỉ lấy source từ `src/main` và test từ `src/test` của project gốc;
 `12/`, các ZIP tham khảo và project Swing không thuộc build chính.
 
+### Database PostgreSQL nhanh bằng Docker
+
+Từ thư mục gốc, build image đã kèm schema rồi chạy container:
+
+```bash
+docker build -t chatapp-postgres ./database
+docker run -d --name chatapp-db -p 5432:5432 \
+  -e POSTGRES_PASSWORD='<mat-khau-dev>' \
+  -v chatapp-pgdata:/var/lib/postgresql/data \
+  chatapp-postgres
+```
+
+Image dùng `chat_app_db`/`chat_app` và import `database/sql/chat_app_schema.sql`
+tự động ở lần đầu chạy. Chi tiết cách chạy bằng `psql`, migration và volume dữ liệu:
+[`database/sql/README.md`](database/sql/README.md).
+
 Server đọc thông tin PostgreSQL từ file riêng; không đưa secret vào client:
 
 ```powershell
@@ -46,7 +62,8 @@ $env:CHATAPP_DB_PASSWORD = '<mat-khau-database-cua-ban>'
 Lệnh `server` ở CORE-01 xác thực cấu hình rồi kết thúc; chưa mở cổng TCP.
 Accept loop, protocol và kết nối thật thuộc #10. `--connect-db` thực hiện
 `SELECT 1` thật trên database đã tạo, không tự tạo/import schema.
-Schema và hướng dẫn SQL cũ đang được chuyển sang PostgreSQL trong #9.
+Schema và hướng dẫn SQL nằm trong [`database/sql`](database/sql/README.md); phần
+mềm và script dùng PostgreSQL 17, không phải MySQL.
 
 Thứ tự cấu hình: **biến môi trường được hỗ trợ > file ngoài > resource mặc định**.
 Chọn file bằng `-Dapp.config=...`, hoặc `CHATAPP_CONFIG`; nếu không chỉ định,
@@ -103,8 +120,9 @@ java-chat-system/
 │   │       ├── config.properties  # cấu hình mặc định đóng gói trong jar
 │   │       └── logback.xml
 │   └── test/{java,resources}/
-├── database/                      # Thiết kế CSDL + script gốc (đã có sẵn)
-│   └── sql/chat_app_schema.sql
+├── database/                      # Thiết kế CSDL + script PostgreSQL
+│   ├── Dockerfile                 # PostgreSQL 17 + import schema khi khởi động
+│   └── sql/chat_app_schema.sql    # Entrypoint psql cho các file schema/
 ├── script/                        # Theo yêu cầu nộp: script tạo CSDL
 ├── release/                       # Theo yêu cầu nộp: 2 jar + 1 file cấu hình
 ├── git/                           # Theo yêu cầu nộp: ảnh commit của từng thành viên
