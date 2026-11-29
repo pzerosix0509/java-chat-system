@@ -1,6 +1,8 @@
 # Thiết kế CSDL ứng dụng chat
 
-**Hệ quản trị giả định:** MySQL 8.0.16 trở lên, InnoDB, `utf8mb4`.
+**Hệ quản trị:** PostgreSQL 17 (schema chạy được từ 16+), UTF-8. Cần extension
+`pgcrypto` cho `gen_random_uuid()`; script dùng `TIMESTAMPTZ`, `BYTEA`, `TSVECTOR`
+và `GENERATED ... AS IDENTITY`, không dùng cú pháp MySQL. Chạy bằng `psql`.
 
 ## 1. Phạm vi thiết kế
 
@@ -53,7 +55,7 @@ Schema được tách theo dependency và thứ tự triển khai:
 
 | File | Nội dung |
 |---|---|
-| `schema/00_database.sql` | Tạo database và chọn schema |
+| `schema/00_database.sql` | Tạo extension/hàm cần thiết (chạy sau khi database `chat_app_db` đã tồn tại) |
 | `schema/10_users_auth.sql` | Người dùng, role, reset password, login/session |
 | `schema/20_social.sql` | Bạn bè, yêu cầu kết bạn, block |
 | `schema/30_conversations.sql` | Conversation, direct chat, group, members, key envelope |
@@ -61,25 +63,47 @@ Schema được tách theo dependency và thứ tự triển khai:
 | `schema/50_reports_and_llm.sql` | Spam report và LLM audit |
 | `schema/60_views.sql` | View phục vụ thống kê |
 
-Chạy toàn bộ bằng MySQL CLI từ thư mục `database/sql`:
+PostgreSQL không có `CREATE DATABASE IF NOT EXISTS` và lệnh `CREATE DATABASE` không nằm trong transaction. Nếu không dùng Docker (mục 6), tạo database một lần từ database `postgres` rồi kết nối vào `chat_app_db`:
 
-```text
-mysql -u <user> -p < chat_app_schema.sql
+```bash
+psql -h localhost -U postgres -c "CREATE DATABASE chat_app_db OWNER chat_app;"
 ```
 
-Hoặc trong MySQL CLI:
+Sau đó chạy toàn bộ schema bằng `psql`:
 
-```text
-SOURCE chat_app_schema.sql;
+```bash
+psql -h localhost -U chat_app -d chat_app_db -f chat_app_schema.sql
 ```
 
-Có thể chạy từng file theo thứ tự số nếu cần migration/debug. Các file dùng `IF NOT EXISTS` (và view dùng `CREATE OR REPLACE`) nên có thể chạy lại an toàn trong môi trường phát triển.
+Hoặc trong phiên `psql` đang kết nối tới `chat_app_db`:
 
-Nếu database cũ đã được tạo trước khi bổ sung ngữ cảnh LLM, chạy một lần `migrations/001_add_llm_usage_context.sql`. Không chạy migration này trên database mới vì các cột và khóa ngoại đã có sẵn trong `schema/50_reports_and_llm.sql`.
+```text
+\i chat_app_schema.sql
+```
 
-Kết nối Java bằng JDBC và dùng `PreparedStatement` cho mọi tham số. Các câu SQL nghiệp vụ nên đặt trong repository/DAO, không trộn vào DDL.
+`chat_app_schema.sql` dùng `\ir` để include các file theo đường dẫn của chính nó, nên chạy được từ mọi thư mục; `\set ON_ERROR_STOP on` giúp dừng ngay khi có lỗi. Có thể chạy từng file theo thứ tự số nếu cần migration/debug. Các file dùng `IF NOT EXISTS` (view dùng `CREATE OR REPLACE`, trigger dùng `DROP TRIGGER IF EXISTS`) nên có thể chạy lại an toàn trong môi trường phát triển.
 
-## 6. Những điểm tầng Java phải kiểm tra
+Nếu database cũ đã được tạo trước khi bổ sung ngữ cảnh LLM, chạy một lần `migrations/001_add_llm_usage_context.sql` bằng `psql -f`. Không chạy migration này trên database mới vì các cột và khóa ngoại đã có sẵn trong `schema/50_reports_and_llm.sql`.
+
+Kết nối Java bằng JDBC (`jdbc:postgresql://localhost:5432/chat_app_db`, driver `org.postgresql.Driver`) và dùng `PreparedStatement` cho mọi tham số. Các câu SQL nghiệp vụ nên đặt trong repository/DAO, không trộn vào DDL.
+
+## 6. Chạy database nhanh bằng Docker
+
+Từ thư mục gốc của project:
+
+```bash
+docker build -t chatapp-postgres ./database
+docker run -d --name chatapp-db -p 5432:5432 \
+  -e POSTGRES_PASSWORD='<mat-khau-dev>' \
+  -v chatapp-pgdata:/var/lib/postgresql/data \
+  chatapp-postgres
+
+docker exec chatapp-db pg_isready -U chat_app -d chat_app_db
+```
+
+`Dockerfile` đặt sẵn `POSTGRES_DB=chat_app_db`, `POSTGRES_USER=chat_app` và copy `sql/` vào `/docker-entrypoint-initdb.d/`: schema được import tự động ở lần đầu khởi động. Chỉ chạy init khi volume còn trống; nếu muốn tạo lại schema từ đầu, xóa container/volume rồi chạy lại. Đây là cấu hình dev, không dùng mật khẩu này cho production. Client/server kết nối qua `jdbc:postgresql://localhost:5432/chat_app_db` với user `chat_app` và mật khẩu đã truyền qua biến môi trường.
+
+## 7. Những điểm tầng Java phải kiểm tra
 
 - Tài khoản có `status='ACTIVE'` trước khi đăng nhập, gửi tin hoặc tạo quan hệ; kiểm tra role ADMIN cho API quản trị.
 - Chỉ admin nhóm mới được cấp quyền admin/xóa thành viên; nếu quy định môn học yêu cầu, chỉ admin mới được thêm thành viên.

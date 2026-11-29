@@ -11,8 +11,9 @@ The main build and launch instructions are in [README](../README.md) and
   [Issue #35](https://github.com/pzerosix0509/java-chat-system/issues/35) will
   produce `admin.jar`, `user.jar` and `server.jar`, with their launchers/dependencies
   and JavaFX native libraries for the demo OS.
-- PostgreSQL schema/import scripts are owned by #9; old MySQL SQL must be migrated
-  there before using it with PostgreSQL. CORE-01 config checks do not import schema.
+- PostgreSQL schema/import scripts live in [database/sql](../database/sql/README.md);
+  `database/Dockerfile` starts a disposable PostgreSQL 17 with the schema imported.
+  CORE-01 config checks do not import schema.
 
 Keep DB/SMTP/LLM credentials on the server. Never package real secrets in client
 JARs or commit them into these samples.

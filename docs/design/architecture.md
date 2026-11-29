@@ -12,7 +12,7 @@
                             │          │            │  MessageRouter
                             └────┬─────┘            │  PresenceService
                                  ▼                  │  OfflineMessageStore
-                           MySQL (chat_app_db) ◄────┘
+                        PostgreSQL (chat_app_db) ◄──┘
 ```
 
 ## Luồng chính cần mô tả khi implement
