@@ -62,6 +62,8 @@ $env:CHATAPP_DB_PASSWORD = '<mat-khau-database-cua-ban>'
 Lệnh `server` ở CORE-01 xác thực cấu hình rồi kết thúc; chưa mở cổng TCP.
 Accept loop, protocol và kết nối thật thuộc #10. `--connect-db` thực hiện
 `SELECT 1` thật trên database đã tạo, không tự tạo/import schema.
+Bộ nộp DB mới/seed và migration nằm trong [`script/`](script/README.md).
+Connection factory JDBC và contract review xem [`DATA-01`](docs/data-01-contract.md).
 Schema và hướng dẫn SQL nằm trong [`database/sql`](database/sql/README.md); phần
 mềm và script dùng PostgreSQL 17, không phải MySQL.
 

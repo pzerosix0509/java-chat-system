@@ -84,6 +84,17 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Verify DATA-01 clean import, migrations and seed on PostgreSQL 17
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: core01
+          PGPASSWORD: core01-ci-only
+        run: |
+          psql --version
+          python3 .github/scripts/verify_database.py --keep-databases --output "$RUNNER_TEMP/data01-evidence"
+          database=$(python3 -c 'import json,os; print(json.load(open(os.path.join(os.environ["RUNNER_TEMP"],"data01-evidence","summary.json")))["fresh_database"])')
+          echo "CHATAPP_DATA01_DB_URL=jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports[5432] }}/$database" >> "$GITHUB_ENV"
       - name: Run unit, PostgreSQL integration and coverage gates
         env:
           CHATAPP_TEST_DB_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports[5432] }}/core01_test
@@ -103,4 +114,5 @@ jobs:
             target/site/jacoco/
             target/jacoco.exec
             ${{ runner.temp }}/quality-gate-evidence/
+            ${{ runner.temp }}/data01-evidence/
           if-no-files-found: warn

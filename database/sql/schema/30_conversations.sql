@@ -6,18 +6,21 @@ CREATE TABLE IF NOT EXISTS conversations (
     updated_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (conversation_id),
     CONSTRAINT chk_conversation_type CHECK (conversation_type IN ('DIRECT','GROUP')),
-    CONSTRAINT fk_conversation_creator FOREIGN KEY (created_by) REFERENCES users(user_id) ON DELETE RESTRICT ON UPDATE RESTRICT
+    CONSTRAINT fk_conversation_creator FOREIGN KEY (created_by) REFERENCES users(user_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT uq_conversation_id_type UNIQUE (conversation_id, conversation_type)
 );
 
 CREATE INDEX IF NOT EXISTS idx_conversations_type_created ON conversations(conversation_type, created_at);
 
 CREATE TABLE IF NOT EXISTS direct_conversations (
     conversation_id BIGINT NOT NULL,
+    conversation_type VARCHAR(10) NOT NULL DEFAULT 'DIRECT',
     user_low_id BIGINT NOT NULL,
     user_high_id BIGINT NOT NULL,
     PRIMARY KEY (conversation_id),
     CONSTRAINT uq_direct_pair UNIQUE (user_low_id, user_high_id),
-    CONSTRAINT fk_direct_conversation FOREIGN KEY (conversation_id) REFERENCES conversations(conversation_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT chk_direct_conversation_type CHECK (conversation_type = 'DIRECT'),
+    CONSTRAINT fk_direct_conversation FOREIGN KEY (conversation_id, conversation_type) REFERENCES conversations (conversation_id, conversation_type) ON DELETE RESTRICT ON UPDATE RESTRICT,
     CONSTRAINT fk_direct_low FOREIGN KEY (user_low_id) REFERENCES users(user_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
     CONSTRAINT fk_direct_high FOREIGN KEY (user_high_id) REFERENCES users(user_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
     CONSTRAINT chk_direct_pair_order CHECK (user_low_id < user_high_id)
@@ -25,6 +28,7 @@ CREATE TABLE IF NOT EXISTS direct_conversations (
 
 CREATE TABLE IF NOT EXISTS chat_groups (
     conversation_id BIGINT NOT NULL,
+    conversation_type VARCHAR(10) NOT NULL DEFAULT 'GROUP',
     group_name VARCHAR(150) NOT NULL,
     created_by BIGINT NOT NULL,
     encryption_enabled BOOLEAN NOT NULL DEFAULT FALSE,
@@ -32,7 +36,8 @@ CREATE TABLE IF NOT EXISTS chat_groups (
     created_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (conversation_id),
-    CONSTRAINT fk_group_conversation FOREIGN KEY (conversation_id) REFERENCES conversations(conversation_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT chk_group_conversation_type CHECK (conversation_type = 'GROUP'),
+    CONSTRAINT fk_group_conversation FOREIGN KEY (conversation_id, conversation_type) REFERENCES conversations(conversation_id, conversation_type) ON DELETE RESTRICT ON UPDATE RESTRICT,
     CONSTRAINT fk_group_creator FOREIGN KEY (created_by) REFERENCES users(user_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
     CONSTRAINT chk_group_key_version CHECK ((encryption_enabled = FALSE AND current_key_version = 0) OR (encryption_enabled = TRUE AND current_key_version >= 1))
 );
@@ -66,7 +71,8 @@ CREATE TABLE IF NOT EXISTS conversation_key_envelopes (
     encrypted_key BYTEA NOT NULL,
     created_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (conversation_id, user_id, key_version),
-    CONSTRAINT fk_key_member FOREIGN KEY (conversation_id, user_id) REFERENCES conversation_members(conversation_id, user_id) ON DELETE RESTRICT ON UPDATE RESTRICT
+    CONSTRAINT fk_key_member FOREIGN KEY (conversation_id, user_id) REFERENCES conversation_members(conversation_id, user_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT chk_envelope_key_version CHECK (key_version > 0)
 );
 
 CREATE INDEX IF NOT EXISTS idx_key_envelopes_user ON conversation_key_envelopes(user_id, conversation_id, key_version);

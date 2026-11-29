@@ -17,13 +17,15 @@ CREATE INDEX IF NOT EXISTS idx_llm_source_message
 
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_llm_conversation') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_llm_conversation'
+        AND conrelid = 'public.llm_usage_logs'::regclass) THEN
         ALTER TABLE llm_usage_logs
             ADD CONSTRAINT fk_llm_conversation FOREIGN KEY (conversation_id)
             REFERENCES conversations(conversation_id) ON DELETE SET NULL ON UPDATE RESTRICT;
     END IF;
 
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_llm_source_message') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_llm_source_message'
+        AND conrelid = 'public.llm_usage_logs'::regclass) THEN
         ALTER TABLE llm_usage_logs
             ADD CONSTRAINT fk_llm_source_message FOREIGN KEY (source_message_id)
             REFERENCES messages(message_id) ON DELETE SET NULL ON UPDATE RESTRICT;

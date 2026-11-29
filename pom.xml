@@ -158,6 +158,7 @@
           <includes>
             <include>**/ConfigLoader*</include><include>**/ConfigValues*</include>
             <include>**/AppConfig*</include><include>**/DatabaseConfig*</include>
+            <include>**/DbUtil*</include>
           </includes>
           <excludes><exclude>**/*$*</exclude></excludes>
         </configuration>
