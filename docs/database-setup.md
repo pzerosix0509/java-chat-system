@@ -139,8 +139,8 @@ mới phải đặt lại mật khẩu. File `*.local.properties` đã được 
 Nếu đang đặt `CHATAPP_DB_URL`/`CHATAPP_DB_USERNAME`, kiểm tra giá trị vì chúng
 cũng có thể ghi đè file local.
 
-Ở trạng thái CORE-01, profile `server` mới kiểm tra cấu hình rồi kết thúc;
-TCP accept loop thuộc #10. DB kết nối thành công chưa đồng nghĩa toàn bộ chat
+Profile `server` mở TCP listener và nhận PING (xem README ở thư mục gốc).
+DB kết nối thành công chưa đồng nghĩa toàn bộ chat
 backend đã hoàn thiện. Không dùng `DatabaseSmokeTest` hard-code thông tin cũ
 thay cho `config-check` này.
 

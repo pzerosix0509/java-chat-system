@@ -59,8 +59,16 @@ $env:CHATAPP_DB_PASSWORD = '<mat-khau-database-cua-ban>'
 .\mvnw.cmd -Pconfig-check '-Dapp.config=release/server.local.properties' '-Dexec.args=--connect-db' compile exec:java
 ```
 
-Lệnh `server` ở CORE-01 xác thực cấu hình rồi kết thúc; chưa mở cổng TCP.
-Accept loop, protocol và kết nối thật thuộc #10. `--connect-db` thực hiện
+Lệnh `server` mở TCP listener. Giữ terminal này chạy và mở terminal thứ hai
+ở thư mục gốc để gửi PING và ECHO qua cùng một kết nối:
+
+```powershell
+.\mvnw.cmd '-Dapp.mainClass=com.chatapp.common.network.SocketClient' '-Dapp.config=release/server.local.properties' exec:java
+```
+
+Client in hai response: PONG và ECHO giữ nguyên chuỗi tiếng Việt, emoji và số.
+Xem [protocol TCP, API client và cách đăng ký handler](docs/core-02.md).
+Nhấn Ctrl+C ở terminal server để dừng. Lệnh `config-check --connect-db` thực hiện
 `SELECT 1` thật trên database đã tạo, không tự tạo/import schema.
 Bộ nộp DB mới/seed và migration nằm trong [`script/`](script/README.md).
 Để cài PostgreSQL bằng Docker hoặc trực tiếp, import schema và kiểm tra kết nối Java,
