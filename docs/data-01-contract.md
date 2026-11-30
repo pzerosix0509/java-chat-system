@@ -47,6 +47,9 @@ lại, owner cần bổ sung sự kiện mở app trước nghiệm thu A8. A9 �
 
 ## Dữ liệu khóa và ranh giới SEC-01
 
+Phương án SEC-01 để review, packet mẫu và prototype nằm trong
+[thiết kế vòng đời khóa nhóm](design/sec-01-group-keys.md).
+
 Phương án DATA-01 giữ một public key hiện hành trong users.public_key BYTEA,
 thuật toán trong public_key_algorithm. Public key chưa thiết lập nhận NULL ở cả
 hai cột. Java phải parse/validate public key và kiểm tra thuật toán được hỗ trợ.
