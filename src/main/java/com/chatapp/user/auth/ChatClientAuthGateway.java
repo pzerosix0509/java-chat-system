@@ -1,16 +1,12 @@
 package com.chatapp.user.auth;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
-import java.net.InetSocketAddress;
-import java.net.Socket;
-import java.net.SocketTimeoutException;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.UUID;
+import java.io.IOException;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeoutException;
+import com.chatapp.common.network.ChatClient;
+import com.chatapp.common.network.DomainRequest;
+import com.chatapp.common.network.Protocol;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -18,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.chatapp.common.config.AppConfig;
 import com.chatapp.common.config.ConfigLoader;
-import com.fasterxml.jackson.core.JsonProcessingException;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -28,16 +24,16 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  *
  * <p>One newline-terminated JSON request per call, one response with the same
  * requestId. All I/O runs on a virtual thread, never on the JavaFX thread.
- * When CORE-02 lands its shared ChatClient, only this adapter needs to change.
+ * Transport and request correlation are provided by the shared ChatClient.
  */
 public final class ChatClientAuthGateway implements AuthGateway {
 
-    static final int PROTOCOL_VERSION = 1;
-    static final String LOGIN_TYPE = "AUTH_LOGIN";
-    static final String REGISTER_TYPE = "AUTH_REGISTER";
-    static final String LOGOUT_TYPE = "AUTH_LOGOUT";
+    static final int PROTOCOL_VERSION = Protocol.VERSION;
+    static final String LOGIN_TYPE = DomainRequest.AUTH_LOGIN.name();
+    static final String REGISTER_TYPE = DomainRequest.AUTH_REGISTER.name();
+    static final String LOGOUT_TYPE = DomainRequest.AUTH_LOGOUT.name();
 
-    private static final int MAX_RESPONSE_CHARS = 1_000_000;
+    private ChatClient connection;
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(8);
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Executor IO_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
@@ -95,8 +91,9 @@ public final class ChatClientAuthGateway implements AuthGateway {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
         closed.set(true);
+        if (connection != null) connection.close();
     }
 
     private CompletableFuture<AuthResult> exchange(String type, ObjectNode payload) {
@@ -105,58 +102,32 @@ public final class ChatClientAuthGateway implements AuthGateway {
                 new AuthFailure("CLOSED", "Kết nối xác thực đã được đóng.")
             );
         }
-        String requestId = type + "-" + UUID.randomUUID();
-        ObjectNode request = MAPPER.createObjectNode();
-        request.put("version", PROTOCOL_VERSION);
-        request.put("type", type);
-        request.put("requestId", requestId);
-        request.set("payload", payload);
+        return CompletableFuture.supplyAsync(this::connection, IO_EXECUTOR)
+            .thenCompose(client -> client.request(type, payload, timeout))
+            .handle((response, failure) -> {
+                if (failure != null) {
+                    Throwable cause = failure;
+                    while (cause instanceof CompletionException) cause = cause.getCause();
+                    if (cause instanceof Protocol.Failure remote)
+                        throw new AuthFailure(remote.code(), remote.getMessage());
+                    if (cause instanceof TimeoutException || cause instanceof java.net.SocketTimeoutException)
+                        throw new AuthFailure("TIMEOUT", "Server không phản hồi kịp thời.");
+                    throw new AuthFailure("NETWORK", "Không thể kết nối đến server.");
+                }
+                if (LOGOUT_TYPE.equals(type)) return null;
+                return parseResponse(response.toString(), response.get("requestId").textValue());
+            });
+    }
 
-        String line;
+    private synchronized ChatClient connection() {
+        if (closed.get()) throw new AuthFailure("CLOSED", "Kết nối xác thực đã được đóng.");
         try {
-            line = MAPPER.writeValueAsString(request);
-        } catch (JsonProcessingException exception) {
-            return CompletableFuture.failedFuture(
-                new AuthFailure("BAD_REQUEST", "Không thể tạo yêu cầu đăng nhập.")
-            );
-        }
-        return CompletableFuture.supplyAsync(
-            () -> sendAndRead(line, requestId), IO_EXECUTOR
-        );
-    }
-
-    private AuthResult sendAndRead(String requestLine, String requestId) {
-        int timeoutMillis = (int) timeout.toMillis();
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(host, port), timeoutMillis);
-            socket.setSoTimeout(timeoutMillis);
-            try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
-                    socket.getOutputStream(), StandardCharsets.UTF_8));
-                 BufferedReader reader = new BufferedReader(new InputStreamReader(
-                    socket.getInputStream(), StandardCharsets.UTF_8))) {
-
-                writer.write(requestLine);
-                writer.newLine();
-                writer.flush();
-
-                String responseLine = reader.readLine();
-                if (responseLine == null) {
-                    throw new AuthFailure("NO_RESPONSE", "Server không phản hồi yêu cầu.");
-                }
-                if (responseLine.length() > MAX_RESPONSE_CHARS) {
-                    throw new AuthFailure("OVERSIZE", "Phản hồi từ server quá lớn.");
-                }
-                return parseResponse(responseLine, requestId);
-            }
-        } catch (AuthFailure failure) {
-            throw failure;
-        } catch (SocketTimeoutException exception) {
-            throw new AuthFailure("TIMEOUT", "Server không phản hồi kịp thời. Vui lòng thử lại.");
-        } catch (IOException exception) {
-            throw new AuthFailure("NETWORK", "Không thể kết nối đến server. Vui lòng kiểm tra server và thử lại.");
+            if (connection == null || connection.isClosed()) connection = new ChatClient(host, port, timeout);
+            return connection;
+        } catch (IOException failure) {
+            throw new CompletionException(failure);
         }
     }
-
     /** Package-private for protocol unit tests; no socket involved. */
     static AuthResult parseResponse(String json, String expectedRequestId) {
         JsonNode node;

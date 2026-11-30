@@ -1,0 +1,25 @@
+package com.chatapp.common.network;
+
+/** Reserved v1 request types and wire payloads. Services register handlers separately. */
+public enum DomainRequest {
+    AUTH_LOGIN(Login.class), AUTH_REGISTER(Register.class), AUTH_LOGOUT(Logout.class),
+    USER_GET(UserId.class), FRIEND_REQUEST(UserId.class), BLOCK_ADD(UserId.class),
+    CHAT_HISTORY(History.class), GROUP_MEMBERS(GroupId.class), KEY_GET(KeyVersion.class),
+    REPORT_CREATE(SpamReport.class), ADMIN_GET_USER(UserId.class), LLM_REWRITE(Rewrite.class);
+
+    private final Class<?> payloadType;
+
+    DomainRequest(Class<?> payloadType) { this.payloadType = payloadType; }
+
+    public Class<?> payloadType() { return payloadType; }
+
+    public record Login(String identifier, String password) {}
+    public record Register(String fullName, String username, String email, String password) {}
+    public record Logout(String sessionToken) {}
+    public record UserId(long userId) {}
+    public record History(long conversationId, Long beforeMessageId, int limit) {}
+    public record GroupId(long conversationId) {}
+    public record KeyVersion(long conversationId, int keyVersion) {}
+    public record SpamReport(long reportedUserId, Long messageId, String reason) {}
+    public record Rewrite(String text) {}
+}
