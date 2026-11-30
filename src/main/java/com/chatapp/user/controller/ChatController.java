@@ -1,107 +1,184 @@
 package com.chatapp.user.controller;
 
 import java.io.IOException;
+import java.util.Optional;
+import java.util.function.Consumer;
 
-import com.chatapp.user.component.AvatarView;
+import com.chatapp.user.auth.AuthResult;
+import com.chatapp.user.chat.ChatClientChatGateway;
+import com.chatapp.user.chat.ChatGateway;
+import com.chatapp.user.chat.ConversationPresenter;
+import com.chatapp.user.chat.ConversationPresenter.Event;
+import com.chatapp.user.component.MessageCell;
+import com.chatapp.user.model.ChatMessageView;
 import com.chatapp.user.navigation.UserNavigator;
 import com.chatapp.user.navigation.UserRoute;
+import com.chatapp.user.session.UserSession;
 
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
-import javafx.scene.layout.StackPane;
-import javafx.stage.Stage;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
+import javafx.scene.control.TextField;
+import javafx.application.Platform;
 
-/** Direct-message variant of the main client screen. */
+/** Direct-message screen backed by the CHAT-01 conversation presenter. */
 public class ChatController {
 
     @FXML
-    private StackPane conversationAvatar1;
+    private ListView<ChatMessageView> messageList;
     @FXML
-    private StackPane conversationAvatar2;
+    private TextField messageInput;
     @FXML
-    private StackPane conversationAvatar3;
+    private Button sendButton;
     @FXML
-    private StackPane conversationAvatar4;
+    private Label conversationStatus;
     @FXML
-    private StackPane conversationAvatar5;
-    @FXML
-    private StackPane conversationAvatar6;
-    @FXML
-    private StackPane conversationAvatar7;
-
-    @FXML
-    private StackPane headerAvatar;
-    @FXML
-    private StackPane messageAvatar1;
-    @FXML
-    private StackPane messageAvatar2;
-    @FXML
-    private StackPane selfAvatar;
-
-    @FXML
-    private Node groupConversationRow;
-
+    private Label peerName;
     @FXML
     private Button viewProfileButton;
     @FXML
-    private Button infoButton;
+    private Node groupConversationRow;
+
+    private final ChatGateway gateway;
+    private final ConversationPresenter presenter;
+    private final ObservableList<ChatMessageView> items = FXCollections.observableArrayList();
+    private final long openedUserId;
+    private Consumer<Optional<AuthResult>> sessionListener;
+
+    public ChatController() {
+        this(new ChatClientChatGateway());
+    }
+
+    ChatController(ChatGateway gateway) {
+        this.gateway = gateway;
+        this.openedUserId = UserSession.instance().current().map(AuthResult::userId).orElse(0L);
+        this.presenter = new ConversationPresenter(
+            gateway,
+            Platform::runLater,
+            () -> UserSession.instance().current().map(AuthResult::userId).orElse(0L)
+        );
+    }
 
     @FXML
     private void initialize() {
-        install(conversationAvatar1, "T", "#FF7700", true, 56);
-        install(conversationAvatar2, "T", "#FF0000", true, 56);
-        install(conversationAvatar3, "D", "#FFBB00", true, 56);
-        install(conversationAvatar4, "A", "#007BFF", true, 56);
-        install(conversationAvatar5, "H", "#BF00FF", true, 56);
-        install(conversationAvatar6, "P", "#C86565", true, 56);
-        install(conversationAvatar7, "L", "#0C0D58", true, 56);
+        messageList.setItems(items);
+        messageList.setCellFactory(list ->
+            new MessageCell(UserSession.instance().current().map(auth -> auth.userId()).orElse(0L))
+        );
+        messageList.setOnMouseClicked(click -> {
+            ChatMessageView selected = messageList.getSelectionModel().getSelectedItem();
+            if (selected != null && selected.state() == ChatMessageView.DeliveryState.FAILED) {
+                presenter.retry(selected.clientMessageId());
+            }
+        });
+        presenter.addListener(this::onPresenterEvent);
+        sessionListener = this::onSessionChanged;
+        UserSession.instance().addListener(sessionListener);
+        renderStatus();
+    }
 
-        install(headerAvatar, "T", "#FF7700", true, 56);
-        install(messageAvatar1, "T", "#FF7700", true, 56);
-        install(messageAvatar2, "T", "#FF7700", true, 56);
-        install(selfAvatar, "T", "#FF7700", true, 113);
+    @FXML
+    private void sendMessage() {
+        presenter.send(messageInput.getText());
+        messageInput.clear();
+    }
+
+    /** Called by friends/search screens once CHAT-01 supplies the conversation id. */
+    public void openConversation(long conversationId) {
+        presenter.openConversation(conversationId);
+        if (peerName != null) {
+            peerName.setText("Hội thoại #" + conversationId);
+        }
+    }
+
+    /** Called by search/history screens to scroll to a message outside the page. */
+    public void jumpToMessage(long messageId) {
+        presenter.jumpToMessage(messageId).thenAccept(index -> Platform.runLater(() -> {
+            if (index >= 0 && index < items.size()) {
+                messageList.scrollTo(index);
+                messageList.getSelectionModel().select(index);
+            }
+        }));
+    }
+
+    /** Detach socket listeners when the account changes or the app closes. */
+    public void close() {
+        if (sessionListener != null) {
+            UserSession.instance().removeListener(sessionListener);
+            sessionListener = null;
+        }
+        presenter.detach();
+        gateway.close();
+    }
+
+    private void onSessionChanged(Optional<AuthResult> session) {
+        long nextUserId = session.map(AuthResult::userId).orElse(0L);
+        if (nextUserId != openedUserId) {
+            presenter.detach();
+        }
+    }
+
+    private void onPresenterEvent(Event event, String message) {
+        switch (event) {
+            case MESSAGES, HISTORY -> replaceMessages();
+            case STATE, ERROR -> renderStatus();
+            default -> { }
+        }
+    }
+
+    private void replaceMessages() {
+        int previousSize = items.size();
+        items.setAll(presenter.messages());
+        if (presenter.state() == ConversationPresenter.State.ERROR && conversationStatus != null) {
+            conversationStatus.setText(presenter.error());
+        }
+        if (previousSize > 0 && presenter.lastAddedCount() > 0) {
+            messageList.scrollTo(previousSize);
+        }
+    }
+
+    private void renderStatus() {
+        if (conversationStatus == null) {
+            return;
+        }
+        conversationStatus.setText(switch (presenter.state()) {
+            case IDLE -> "Chưa mở hội thoại.";
+            case LOADING -> "Đang tải tin nhắn…";
+            case READY -> presenter.error() == null ? "Sẵn sàng" : presenter.error();
+            case ERROR -> presenter.error();
+        });
+        if (sendButton != null) {
+            sendButton.setDisable(presenter.state() == ConversationPresenter.State.LOADING);
+        }
     }
 
     @FXML
     private void openGroupChat() {
-        try {
-            Stage stage = (Stage) groupConversationRow
-                .getScene()
-                .getWindow();
-            UserNavigator.showMain(stage, true);
-        } catch (IOException exception) {
-            exception.printStackTrace();
-        }
+        navigate(UserRoute.GROUPS, groupConversationRow);
     }
 
     @FXML
     private void openProfile() {
-        try {
-            Node source = viewProfileButton != null
-                ? viewProfileButton
-                : infoButton;
-
-            Stage stage = (Stage) source
-                .getScene()
-                .getWindow();
-            UserNavigator.show(stage, UserRoute.PROFILE);
-        } catch (IOException exception) {
-            exception.printStackTrace();
-        }
+        navigate(UserRoute.PROFILE, viewProfileButton);
     }
 
-    private void install(
-        StackPane host,
-        String initials,
-        String color,
-        boolean online,
-        double size
-    ) {
-        if (host != null) {
-            host.getChildren().setAll(
-                new AvatarView(initials, color, online, size)
-            );
+    private void navigate(UserRoute route, Node source) {
+        if (source == null || source.getScene() == null) {
+            return;
+        }
+        try {
+            var window = source.getScene().getWindow();
+            if (window instanceof javafx.stage.Stage stage) {
+                UserNavigator.show(stage, route);
+            }
+        } catch (IOException exception) {
+            if (conversationStatus != null) {
+                conversationStatus.setText("Không mở được màn hình: " + exception.getMessage());
+            }
         }
     }
 }
