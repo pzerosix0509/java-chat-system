@@ -6,6 +6,9 @@ và `GENERATED ... AS IDENTITY`, không dùng cú pháp MySQL. Chạy bằng `ps
 
 ## 1. Phạm vi thiết kế
 
+Thành viên mới có thể làm theo [hướng dẫn chạy DB từ đầu](../../docs/database-setup.md)
+để cài PostgreSQL, import schema, cấu hình Java và chạy integration test trên DB riêng.
+
 Cả phân hệ quản trị và phân hệ người dùng dùng chung một CSDL. Không tạo hai bộ bảng riêng vì cả hai cùng đọc/ghi người dùng, bạn bè, nhóm và tin nhắn. Script có `roles`/`user_roles` với hai vai trò mặc định USER và ADMIN; quyền cụ thể vẫn phải được kiểm tra ở tầng Java/service.
 
 ## 2. Nhóm bảng và chức năng

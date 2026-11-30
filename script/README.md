@@ -7,6 +7,9 @@ là bản đóng gói cho bài nộp. Sau khi sửa nguồn, đồng bộ thủ 
 
 ## Tạo DB mới
 
+Xem [hướng dẫn PostgreSQL local](../docs/database-setup.md) để cài PostgreSQL,
+import schema từ `database/sql/`, cấu hình server và chạy integration test.
+
 Các lệnh dưới đây chạy từ thư mục gốc repo. Role `chat_app` cần được tạo trước
 bằng tài khoản quản trị, đặt mật khẩu tương tác bằng `\password chat_app`.
 Mật khẩu kết nối được cung cấp bằng prompt hoặc `.pgpass` riêng của máy.
