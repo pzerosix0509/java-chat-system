@@ -63,6 +63,8 @@ Lệnh `server` ở CORE-01 xác thực cấu hình rồi kết thúc; chưa m�
 Accept loop, protocol và kết nối thật thuộc #10. `--connect-db` thực hiện
 `SELECT 1` thật trên database đã tạo, không tự tạo/import schema.
 Bộ nộp DB mới/seed và migration nằm trong [`script/`](script/README.md).
+Để cài PostgreSQL bằng Docker hoặc trực tiếp, import schema và kiểm tra kết nối Java,
+xem [hướng dẫn chạy PostgreSQL local](docs/database-setup.md).
 Connection factory JDBC và contract review xem [`DATA-01`](docs/data-01-contract.md).
 Schema và hướng dẫn SQL nằm trong [`database/sql`](database/sql/README.md); phần
 mềm và script dùng PostgreSQL 17, không phải MySQL.
