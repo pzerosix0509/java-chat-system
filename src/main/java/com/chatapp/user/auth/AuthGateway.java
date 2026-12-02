@@ -7,7 +7,7 @@ import java.util.concurrent.CompletableFuture;
  * Implementations must never block the JavaFX Application Thread and must
  * never embed demo credentials.
  */
-public interface AuthGateway {
+public interface AuthGateway extends AutoCloseable {
 
     CompletableFuture<AuthResult> login(LoginRequest request);
 
@@ -16,6 +16,6 @@ public interface AuthGateway {
     CompletableFuture<Void> logout(String sessionToken);
 
     /** Release listeners/sockets owned by this gateway. */
-    default void close() {
+    @Override default void close() {
     }
 }

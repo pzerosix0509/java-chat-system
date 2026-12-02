@@ -6,6 +6,7 @@ import java.util.Objects;
 
 import com.chatapp.admin.controller.AdminShellController;
 import com.chatapp.admin.dto.AdminProfile;
+import com.chatapp.admin.service.AdminAuthService;
 
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -39,7 +40,7 @@ public final class AdminNavigator {
 
     public static void showShell(
         Stage stage,
-        AdminProfile profile
+        AdminProfile profile, AdminAuthService authService
     ) throws IOException {
 
         FXMLLoader loader = createLoader(
@@ -52,6 +53,7 @@ public final class AdminNavigator {
             loader.getController();
 
         controller.setAdminProfile(profile);
+        controller.setAuthService(authService);
 
         setScene(stage, root, "MyBrand Admin");
     }

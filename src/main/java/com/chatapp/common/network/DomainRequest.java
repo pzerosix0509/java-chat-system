@@ -14,7 +14,9 @@ public enum DomainRequest {
 
     public Class<?> payloadType() { return payloadType; }
 
-    public record Login(String identifier, String password) {}
+    public record Login(String identifier, String password, String role) {
+        public Login(String identifier, String password) { this(identifier, password, "USER"); }
+    }
     public record Register(String fullName, String username, String email, String password) {}
     public record Logout(String sessionToken) {}
     public record UserId(long userId) {}

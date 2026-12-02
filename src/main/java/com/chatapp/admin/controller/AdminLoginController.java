@@ -1,9 +1,8 @@
 package com.chatapp.admin.controller;
 
 import java.io.IOException;
-import java.util.Optional;
-
-import com.chatapp.admin.dto.AdminProfile;
+import com.chatapp.user.auth.AuthFailure;
+import javafx.application.Platform;
 import com.chatapp.admin.navigation.AdminNavigator;
 import com.chatapp.admin.service.AdminAuthService;
 
@@ -38,7 +37,7 @@ public class AdminLoginController {
     @FXML
     private Button loginButton;
 
-    private final AdminAuthService authService =
+    private AdminAuthService authService =
         new AdminAuthService();
 
     private boolean passwordVisible;
@@ -81,6 +80,7 @@ public class AdminLoginController {
 
     @FXML
     private void handleLogin() {
+        if (loginButton.isDisabled()) return;
         hideError();
 
         String username = usernameField.getText().trim();
@@ -95,41 +95,23 @@ public class AdminLoginController {
 
         loginButton.setDisable(true);
 
-        Optional<AdminProfile> authenticatedAdmin =
-            authService.authenticate(username, password);
-
-        if (authenticatedAdmin.isEmpty()) {
+        authService.authenticate(username, password).whenCompleteAsync((profile, failure) -> {
             loginButton.setDisable(false);
             passwordField.clear();
-
-            if (passwordVisible) {
-                visiblePasswordField.requestFocus();
-            } else {
-                passwordField.requestFocus();
+            if (failure != null) {
+                showError(AuthFailure.message(failure));
+                (passwordVisible ? visiblePasswordField : passwordField).requestFocus();
+                return;
             }
-
-            showError(
-                "Tên đăng nhập hoặc mật khẩu không chính xác."
-            );
-            return;
-        }
-
-        Stage stage = (Stage) loginButton
-            .getScene()
-            .getWindow();
-
-        try {
-            AdminNavigator.showShell(
-                stage,
-                authenticatedAdmin.get()
-            );
-        } catch (IOException exception) {
-            loginButton.setDisable(false);
-            showError(
-                "Không thể mở giao diện quản trị."
-            );
-            exception.printStackTrace();
-        }
+            try {
+                Stage stage = (Stage) loginButton.getScene().getWindow();
+                AdminNavigator.showShell(stage, profile, authService);
+            } catch (IOException exception) {
+                authService.logout();
+                authService = new AdminAuthService();
+                showError("Không thể mở giao diện quản trị.");
+            }
+        }, Platform::runLater);
     }
 
     @FXML

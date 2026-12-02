@@ -22,6 +22,7 @@ public final class TestReportGate {
             check(target.resolve("failsafe-reports"), "PostgresConfigIT");
             check(target.resolve("failsafe-reports"), "DbUtilIT");
             check(target.resolve("failsafe-reports"), "SeedDataIT");
+            check(target.resolve("failsafe-reports"), "AccountAuthIT");
         }
         if (Boolean.parseBoolean(args[2])) {
             check(target.resolve("failsafe-reports"), "JavaFxBootstrapIT");

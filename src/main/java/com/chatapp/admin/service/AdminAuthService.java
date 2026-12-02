@@ -1,46 +1,40 @@
 package com.chatapp.admin.service;
 
-import java.util.List;
-import java.util.Optional;
-
 import com.chatapp.admin.dto.AdminProfile;
+import com.chatapp.user.auth.AuthFailure;
+import com.chatapp.user.auth.ChatClientAuthGateway;
+import com.chatapp.user.auth.LoginRequest;
+import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 
-public class AdminAuthService {
+/** Owns the admin credential for the lifetime of one signed-in shell. */
+public final class AdminAuthService {
+    private final ChatClientAuthGateway gateway;
+    private String token;
 
-    private final List<MockAccount> mockAccounts = List.of(
-        new MockAccount(
-            "admin",
-            "Admin@123",
-            new AdminProfile(
-                1L,
-                "admin",
-                "Admin",
-                "admin@mybrand.vn",
-                "Quản trị viên",
-                "AD"
-            )
-        )
-    );
-
-    public Optional<AdminProfile> authenticate(
-        String username,
-        String password
-    ) {
-        return mockAccounts.stream()
-            .filter(account ->
-                account.username().equalsIgnoreCase(username)
-            )
-            .filter(account ->
-                account.password().equals(password)
-            )
-            .map(MockAccount::profile)
-            .findFirst();
+    public AdminAuthService() {
+        this(new ChatClientAuthGateway());
     }
 
-    private record MockAccount(
-        String username,
-        String password,
-        AdminProfile profile
-    ) {
+    public AdminAuthService(ChatClientAuthGateway gateway) {
+        this.gateway = gateway;
+    }
+
+    public CompletableFuture<AdminProfile> authenticate(String identifier, String password) {
+        return gateway.login(new LoginRequest(identifier, password), "ADMIN").thenApply(result -> {
+            if (!result.isAdmin()) throw new AuthFailure("FORBIDDEN", "Cần tài khoản quản trị.");
+            token = result.sessionToken();
+            String name = result.fullName().isBlank() ? result.username() : result.fullName();
+            int letters = Math.min(2, name.codePointCount(0, name.length()));
+            String initials = name.substring(0, name.offsetByCodePoints(0, letters)).toUpperCase(Locale.ROOT);
+            return new AdminProfile(result.userId(), result.username(), name, result.email(), "Quản trị viên", initials);
+        });
+    }
+
+    public CompletableFuture<Void> logout() {
+        return gateway.logout(token).thenRun(() -> {
+            token = null;
+            gateway.close();
+        });
     }
 }

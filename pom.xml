@@ -160,6 +160,7 @@
             <include>**/AppConfig*</include><include>**/DatabaseConfig*</include>
             <include>**/DbUtil*</include>
             <include>**/Protocol*</include><include>**/MessageRouter*</include>
+            <include>**/PasswordHasher*</include><include>**/SessionCredential*</include>
             <include>**/ConversationPresenter*</include><include>**/ChatMessageView*</include>
           </includes>
           <excludes><exclude>**/*$*</exclude></excludes>

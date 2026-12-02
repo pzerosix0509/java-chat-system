@@ -3,6 +3,7 @@ package com.chatapp.user.controller;
 import java.io.IOException;
 
 import com.chatapp.user.auth.AuthFormPresenter;
+import com.chatapp.user.auth.AuthFailure;
 import com.chatapp.user.auth.ChatClientAuthGateway;
 import com.chatapp.user.navigation.UserNavigator;
 import com.chatapp.user.navigation.UserRoute;
@@ -43,6 +44,8 @@ public class RegisterController {
     private Button brandButton;
 
     private final UserSession session = UserSession.instance();
+    private final ChatClientAuthGateway gateway = new ChatClientAuthGateway();
+    private boolean endingSession;
 
     private AuthFormPresenter presenter;
     private AuthFormPresenter.StateListener stateListener;
@@ -52,7 +55,7 @@ public class RegisterController {
         hideError();
 
         presenter = new AuthFormPresenter(
-            new ChatClientAuthGateway(), session, Platform::runLater
+            gateway, session, Platform::runLater
         );
         stateListener = this::applyState;
         presenter.addStateListener(stateListener);
@@ -60,6 +63,10 @@ public class RegisterController {
 
     @FXML
     private void handleRegister() {
+        if (presenter.state() == AuthFormPresenter.State.SUCCEEDED) {
+            handleLogin();
+            return;
+        }
         hideError();
         presenter.register(
             fullNameField.getText(),
@@ -72,12 +79,29 @@ public class RegisterController {
 
     @FXML
     private void handleLogin() {
+        if (endingSession || presenter.state() == AuthFormPresenter.State.PROCESSING) return;
+        var current = session.current();
+        if (presenter.state() == AuthFormPresenter.State.SUCCEEDED && current.isPresent()) {
+            endingSession = true;
+            submitButton.setDisable(true);
+            gateway.logout(current.get().sessionToken()).whenCompleteAsync((ignored, failure) -> {
+                endingSession = false;
+                submitButton.setDisable(false);
+                if (failure != null) {
+                    showError("Tài khoản đã được tạo. " + AuthFailure.message(failure));
+                    return;
+                }
+                session.clear();
+                navigate(UserRoute.LOGIN);
+            }, Platform::runLater);
+            return;
+        }
         navigate(UserRoute.LOGIN);
     }
 
     @FXML
     private void handleBrand() {
-        navigate(UserRoute.LOGIN);
+        handleLogin();
     }
 
     private void applyState(AuthFormPresenter.State state, String error) {
@@ -86,7 +110,7 @@ public class RegisterController {
             showError(error);
         } else if (state == AuthFormPresenter.State.SUCCEEDED) {
             hideError();
-            navigate(UserRoute.LOGIN);
+            handleLogin();
         } else {
             hideError();
         }
@@ -111,6 +135,7 @@ public class RegisterController {
                 .getWindow();
 
             UserNavigator.show(stage, route);
+            gateway.close();
         } catch (IOException exception) {
             showError("Không thể mở màn hình: " + exception.getMessage());
         }

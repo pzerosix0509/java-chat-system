@@ -1,0 +1,98 @@
+package com.chatapp.server;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.UUID;
+
+final class AccountRepository {
+    record Account(long id, String username, String name, String email, String encoded, String status, boolean hasRole) {}
+
+    static Account find(Connection db, String identifier, String role) throws SQLException {
+        String sql = """
+            SELECT u.user_id, u.username, u.full_name, u.email, u.password_hash, u.status, EXISTS (
+                SELECT 1 FROM user_roles ur JOIN roles r USING (role_id)
+                WHERE ur.user_id = u.user_id AND r.role_code = ?
+            ) AS has_role FROM users u
+            WHERE u.username = ? OR u.email = ? FOR UPDATE OF u
+            """;
+        try (var query = db.prepareStatement(sql)) {
+            query.setString(1, role);
+            query.setString(2, identifier);
+            query.setString(3, identifier);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) return null;
+                return new Account(rows.getLong("user_id"), rows.getString("username"),
+                    rows.getString("full_name"), rows.getString("email"), rows.getString("password_hash"),
+                    rows.getString("status"), rows.getBoolean("has_role"));
+            }
+        }
+    }
+
+    static Account create(Connection db, String username, String name, String email, String encoded) throws SQLException {
+        String sql = """
+            INSERT INTO users(username, full_name, email, password_hash) VALUES (?, ?, ?, ?)
+            ON CONFLICT DO NOTHING RETURNING user_id
+            """;
+        long id;
+        try (var insert = db.prepareStatement(sql)) {
+            insert.setString(1, username);
+            insert.setString(2, name);
+            insert.setString(3, email);
+            insert.setString(4, encoded);
+            try (var rows = insert.executeQuery()) {
+                if (!rows.next()) return null;
+                id = rows.getLong(1);
+            }
+        }
+        try (var assign = db.prepareStatement("""
+                INSERT INTO user_roles(user_id, role_id) SELECT ?, role_id FROM roles WHERE role_code = 'USER'
+                """)) {
+            assign.setLong(1, id);
+            if (assign.executeUpdate() != 1) throw new SQLException("Missing USER role");
+        }
+        return new Account(id, username, name, email, encoded, "ACTIVE", true);
+    }
+
+    static void recordAttempt(Connection db, Account account, String status) throws SQLException {
+        try (var insert = db.prepareStatement("""
+                INSERT INTO login_history(user_id, username_snapshot, full_name_snapshot, login_status)
+                VALUES (?, ?, ?, ?)
+                """)) {
+            insert.setLong(1, account.id());
+            insert.setString(2, account.username());
+            insert.setString(3, account.name());
+            insert.setString(4, status);
+            insert.executeUpdate();
+        }
+    }
+
+    static void startSession(Connection db, long userId, UUID key) throws SQLException {
+        try (var insert = db.prepareStatement("INSERT INTO user_sessions(user_id, session_id) VALUES (?, ?)")) {
+            insert.setLong(1, userId);
+            insert.setObject(2, key);
+            insert.executeUpdate();
+        }
+    }
+
+    // Keep expiry independent of presence. Verify identity and revoke/touch in one locked update.
+    static Long useSession(Connection db, UUID key, boolean logout) throws SQLException {
+        String sql = logout ? """
+            UPDATE user_sessions SET ended_at = statement_timestamp()
+            WHERE session_id = ? AND ended_at IS NULL AND started_at > statement_timestamp() - INTERVAL '12 hours'
+            RETURNING user_id
+            """ : """
+            UPDATE user_sessions s SET last_seen_at = statement_timestamp()
+            FROM users u WHERE u.user_id = s.user_id AND u.status = 'ACTIVE' AND s.session_id = ?
+            AND s.ended_at IS NULL AND s.started_at > statement_timestamp() - INTERVAL '12 hours'
+            RETURNING s.user_id
+            """;
+        try (var query = db.prepareStatement(sql)) {
+            query.setObject(1, key);
+            try (var rows = query.executeQuery()) {
+                return rows.next() ? rows.getLong(1) : null;
+            }
+        }
+    }
+
+    private AccountRepository() {}
+}

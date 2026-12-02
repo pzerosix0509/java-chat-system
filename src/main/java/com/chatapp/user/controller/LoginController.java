@@ -44,6 +44,7 @@ public class LoginController {
     private Label errorLabel;
 
     private final UserSession session = UserSession.instance();
+    private final ChatClientAuthGateway gateway = new ChatClientAuthGateway();
 
     private AuthFormPresenter presenter;
     private AuthFormPresenter.StateListener stateListener;
@@ -56,7 +57,7 @@ public class LoginController {
         hideError();
 
         presenter = new AuthFormPresenter(
-            new ChatClientAuthGateway(), session, Platform::runLater
+            gateway, session, Platform::runLater
         );
         stateListener = this::applyState;
         presenter.addStateListener(stateListener);
@@ -123,6 +124,7 @@ public class LoginController {
     }
 
     private void navigate(UserRoute route) {
+        if (presenter.state() == AuthFormPresenter.State.PROCESSING) return;
         try {
             Stage stage = (Stage) usernameField
                 .getScene()
@@ -133,6 +135,7 @@ public class LoginController {
             } else {
                 UserNavigator.show(stage, route);
             }
+            gateway.close();
         } catch (IOException exception) {
             showError("Không thể mở màn hình: " + exception.getMessage());
         }

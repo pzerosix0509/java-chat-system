@@ -36,7 +36,7 @@ public final class AuthValidation {
         if (!USERNAME.matcher(login).matches()) {
             return Optional.of("Tên đăng nhập dùng 3-50 ký tự: chữ, số hoặc dấu gạch dưới.");
         }
-        if (!EMAIL.matcher(mail).matches()) {
+        if (mail.length() > 254 || !EMAIL.matcher(mail).matches()) {
             return Optional.of("Email không hợp lệ.");
         }
         if (password == null || password.length() < 8) {

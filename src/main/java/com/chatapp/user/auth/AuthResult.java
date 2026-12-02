@@ -9,8 +9,12 @@ public record AuthResult(
     long userId,
     String username,
     String fullName,
-    String role
+    String role,
+    String email
 ) {
+    public AuthResult(String token, long userId, String username, String fullName, String role) {
+        this(token, userId, username, fullName, role, "");
+    }
     public boolean isAdmin() {
         return "ADMIN".equalsIgnoreCase(role == null ? "" : role);
     }
