@@ -66,6 +66,7 @@ LLM và còn thiếu public key/ràng buộc mới chạy `002`.
 ```powershell
 psql -h localhost -U chat_app -d chat_app_db -f script/migrations/001_add_llm_usage_context.sql
 psql -h localhost -U chat_app -d chat_app_db -f script/migrations/002_update_auth_and_conversation_constraints.sql
+  psql -h localhost -U chat_app -d chat_app_db -f script/migrations/003_single_session.sql
 ```
 
 DB mới từ schema hiện tại đã có các thay đổi này. CREATE TABLE IF NOT EXISTS

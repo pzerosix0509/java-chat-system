@@ -66,10 +66,19 @@ final class AccountRepository {
         }
     }
 
-    static void startSession(Connection db, long userId, UUID key) throws SQLException {
-        try (var insert = db.prepareStatement("INSERT INTO user_sessions(user_id, session_id) VALUES (?, ?)")) {
+    static void startSession(Connection db, long userId, UUID key, String role) throws SQLException {
+        // The caller owns the users row lock until both updates and the audit entry commit.
+        try (var end = db.prepareStatement("""
+                UPDATE user_sessions SET ended_at = GREATEST(started_at, clock_timestamp())
+                WHERE user_id = ? AND ended_at IS NULL
+                """)) {
+            end.setLong(1, userId);
+            end.executeUpdate();
+        }
+        try (var insert = db.prepareStatement("INSERT INTO user_sessions(user_id, session_id, login_role) VALUES (?, ?, ?)")) {
             insert.setLong(1, userId);
             insert.setObject(2, key);
+            insert.setString(3, role);
             insert.executeUpdate();
         }
     }
@@ -81,8 +90,10 @@ final class AccountRepository {
             WHERE session_id = ? AND ended_at IS NULL AND started_at > statement_timestamp() - INTERVAL '12 hours'
             RETURNING user_id
             """ : """
-            UPDATE user_sessions s SET last_seen_at = statement_timestamp()
+            UPDATE user_sessions s SET last_seen_at = GREATEST(s.last_seen_at, statement_timestamp())
             FROM users u WHERE u.user_id = s.user_id AND u.status = 'ACTIVE' AND s.session_id = ?
+            AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r USING (role_id)
+                        WHERE ur.user_id = s.user_id AND r.role_code = s.login_role)
             AND s.ended_at IS NULL AND s.started_at > statement_timestamp() - INTERVAL '12 hours'
             RETURNING s.user_id
             """;

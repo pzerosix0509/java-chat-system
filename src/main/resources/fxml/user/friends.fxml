@@ -12,7 +12,7 @@
     <padding><Insets top="40" bottom="40" left="40" right="40" /></padding>
     <children>
         <Label text="Bạn bè" styleClass="auth-title" />
-        <Label text="Danh sách bạn bè, kết bạn và block thuộc SOCIAL-01/SOCIAL-02 (#17, #18)."
+        <Label fx:id="onlineFriends" text="Đang tải trạng thái bạn bè…"
                wrapText="true" maxWidth="520" />
     </children>
 </VBox>

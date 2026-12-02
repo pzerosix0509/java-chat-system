@@ -131,6 +131,7 @@ public class LoginController {
                 .getWindow();
 
             if (route == UserRoute.MAIN_LAYOUT) {
+                session.attach(gateway.takeConnection(session.current().orElseThrow().sessionToken()));
                 UserNavigator.showMain(stage, false);
             } else {
                 UserNavigator.show(stage, route);

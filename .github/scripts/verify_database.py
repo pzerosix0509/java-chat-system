@@ -73,6 +73,7 @@ def fingerprint(database):
 def legacy_rows(database):
     rows = fingerprint(database)
     for table, added in [('users', ['public_key', 'public_key_algorithm']),
+                         ('user_sessions', ['login_role']),
                          ('direct_conversations', ['conversation_type']),
                          ('chat_groups', ['conversation_type'])]:
         values = json.loads(rows[table])
@@ -251,6 +252,7 @@ try:
     psql(partial, file=ROOT / 'src/test/resources/data01/legacy-schema.sql')
     psql(partial, sql="ALTER TABLE users ADD COLUMN public_key BYTEA; ALTER TABLE chat_groups ADD COLUMN conversation_type VARCHAR(10)")
     psql(partial, file=ROOT / 'script/migrations/002_update_auth_and_conversation_constraints.sql')
+    psql(partial, file=ROOT / 'script/migrations/003_single_session.sql')
     record('TC-DATA-018 partial empty schema upgrade', lambda: assert_equal(catalog(partial), catalog(fresh)))
     record('TC-DATA-019 FK/CHECK/index/trigger catalog audit', lambda: assert_equal(psql(fresh, sql="""
         SELECT
@@ -259,7 +261,7 @@ try:
           (SELECT count(*) FROM pg_indexes WHERE schemaname='public') || ',' ||
           (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
               WHERE c.relnamespace='public'::regnamespace AND NOT t.tgisinternal)
-    """), '33,28,58,3'))
+    """), '33,29,59,4'))
     for table in ['conversations', 'chat_groups']:
         record('TC-DATA-020 updated_at trigger ' + table, lambda t=table: assert_equal(psql(fresh, sql=f"""
             BEGIN;

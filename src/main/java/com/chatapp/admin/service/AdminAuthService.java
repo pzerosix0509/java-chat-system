@@ -1,5 +1,6 @@
 package com.chatapp.admin.service;
 
+import com.chatapp.common.network.HeartbeatTask;
 import com.chatapp.admin.dto.AdminProfile;
 import com.chatapp.user.auth.AuthFailure;
 import com.chatapp.user.auth.ChatClientAuthGateway;
@@ -11,6 +12,9 @@ import java.util.concurrent.CompletableFuture;
 public final class AdminAuthService {
     private final ChatClientAuthGateway gateway;
     private String token;
+    private HeartbeatTask transport;
+
+    public HeartbeatTask transport() { return transport; }
 
     public AdminAuthService() {
         this(new ChatClientAuthGateway());
@@ -24,6 +28,7 @@ public final class AdminAuthService {
         return gateway.login(new LoginRequest(identifier, password), "ADMIN").thenApply(result -> {
             if (!result.isAdmin()) throw new AuthFailure("FORBIDDEN", "Cần tài khoản quản trị.");
             token = result.sessionToken();
+            transport = gateway.takeConnection(token);
             String name = result.fullName().isBlank() ? result.username() : result.fullName();
             int letters = Math.min(2, name.codePointCount(0, name.length()));
             String initials = name.substring(0, name.offsetByCodePoints(0, letters)).toUpperCase(Locale.ROOT);
@@ -32,8 +37,9 @@ public final class AdminAuthService {
     }
 
     public CompletableFuture<Void> logout() {
-        return gateway.logout(token).thenRun(() -> {
+        return gateway.logout(token, transport).thenRun(() -> {
             token = null;
+            transport.close();
             gateway.close();
         });
     }

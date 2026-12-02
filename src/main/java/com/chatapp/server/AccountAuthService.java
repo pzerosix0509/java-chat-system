@@ -1,5 +1,7 @@
 package com.chatapp.server;
 
+import java.time.Duration;
+import java.time.Clock;
 import com.chatapp.common.network.DomainRequest;
 import com.chatapp.common.network.Protocol;
 import com.chatapp.common.security.PasswordHasher;
@@ -26,12 +28,47 @@ public final class AccountAuthService {
     }
 
     void registerHandlers(MessageRouter router) {
-        router.register(DomainRequest.AUTH_REGISTER.name(), withPasswordCapacity((payload, events) -> register(payload)));
-        router.register(DomainRequest.AUTH_LOGIN.name(), withPasswordCapacity((payload, events) -> login(payload)));
-        router.register(DomainRequest.AUTH_LOGOUT.name(), (payload, events) -> {
-            useSession(text(payload, "sessionToken"), true);
+        registerHandlers(router, Duration.ofSeconds(120), Clock.systemUTC());
+    }
+
+    ServerSessionManager registerHandlers(MessageRouter router, Duration timeout, Clock clock) {
+        var sessions = new ServerSessionManager(this, database, clock, timeout);
+        router.secure(sessions);
+        router.registerPublic(DomainRequest.AUTH_REGISTER.name(), withPasswordCapacity((payload, peer) ->
+            bindResult(sessions, peer, register(payload))));
+        router.registerPublic(DomainRequest.AUTH_LOGIN.name(), withPasswordCapacity((payload, peer) ->
+            bindResult(sessions, peer, login(payload))));
+        router.registerPublic("AUTH_RESUME", (payload, peer) -> Protocol.object()
+            .put("userId", sessions.bind(peer, text(payload, "sessionToken"))));
+        router.register("HEARTBEAT", (payload, peer) -> Protocol.object());
+        router.registerPublic("PRESENCE_LIST", (payload, peer) -> sessions.onlineFriends(sessions.authorize(peer, false)));
+        router.registerPublic(DomainRequest.AUTH_LOGOUT.name(), (payload, events) -> {
+            String token = text(payload, "sessionToken");
+            sessions.loggedOut(useSession(token, true), token, events);
             return Protocol.object();
         });
+        return sessions;
+    }
+
+    private ObjectNode bindResult(ServerSessionManager sessions, MessageRouter.Events peer, ObjectNode result)
+            throws Protocol.Failure {
+        sessions.bind(peer, result.path("sessionToken").textValue());
+        return result;
+    }
+
+    void requireAdmin(long id, String token) throws Protocol.Failure {
+        UUID key = SessionCredential.key(token);
+        if (!transact(db -> {
+            try (var query = db.prepareStatement("""
+                    SELECT 1 FROM user_sessions s JOIN user_roles ur USING(user_id) JOIN roles r USING(role_id)
+                    WHERE s.user_id = ? AND s.session_id = ? AND s.ended_at IS NULL
+                    AND s.login_role = 'ADMIN' AND r.role_code = 'ADMIN'
+                    """)) {
+                query.setLong(1, id);
+                query.setObject(2, key);
+                try (var rows = query.executeQuery()) { return rows.next(); }
+            }
+        })) throw new Protocol.Failure("FORBIDDEN", "Cần quyền quản trị.");
     }
 
     private MessageRouter.Handler withPasswordCapacity(MessageRouter.Handler handler) {
@@ -97,7 +134,7 @@ public final class AccountAuthService {
 
     private ObjectNode start(Connection db, AccountRepository.Account account, String role, String token, UUID key)
             throws SQLException {
-        AccountRepository.startSession(db, account.id(), key);
+        AccountRepository.startSession(db, account.id(), key, role);
         AccountRepository.recordAttempt(db, account, "SUCCESS");
         return Protocol.object().put("userId", account.id()).put("username", account.username())
             .put("fullName", account.name()).put("email", account.email()).put("role", role).put("sessionToken", token);

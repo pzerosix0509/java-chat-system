@@ -100,6 +100,7 @@ CREATE INDEX IF NOT EXISTS idx_login_user_time ON login_history(user_id, occurre
 CREATE INDEX IF NOT EXISTS idx_login_username_time ON login_history(username_snapshot, occurred_at);
 
 CREATE TABLE IF NOT EXISTS user_sessions (
+    login_role VARCHAR(10) NOT NULL DEFAULT 'USER' CONSTRAINT chk_session_role CHECK (login_role IN ('USER','ADMIN')),
     session_id UUID NOT NULL DEFAULT gen_random_uuid(),
     user_id BIGINT NOT NULL,
     started_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -115,6 +116,23 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_user_started ON user_sessions(user_id, started_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_presence ON user_sessions(user_id, ended_at, last_seen_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_started ON user_sessions(started_at);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sessions_one_open ON user_sessions(user_id) WHERE ended_at IS NULL;
+
+CREATE OR REPLACE FUNCTION revoke_disabled_account_sessions() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE user_sessions SET ended_at = GREATEST(started_at, clock_timestamp())
+    WHERE user_id = NEW.user_id AND ended_at IS NULL;
+    PERFORM pg_notify('account_disabled', NEW.user_id::text);
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_revoke_disabled_sessions ON users;
+CREATE TRIGGER trg_revoke_disabled_sessions AFTER UPDATE OF status ON users
+FOR EACH ROW WHEN (NEW.status <> 'ACTIVE' AND OLD.status IS DISTINCT FROM NEW.status)
+EXECUTE FUNCTION revoke_disabled_account_sessions();
 
 DROP TRIGGER IF EXISTS trg_users_updated_at ON users;
 CREATE TRIGGER trg_users_updated_at

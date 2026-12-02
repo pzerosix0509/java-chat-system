@@ -1,5 +1,7 @@
 package com.chatapp.common.util;
 
+import java.sql.DriverManager;
+import java.util.Properties;
 import com.chatapp.common.config.DatabaseConfig;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -29,6 +31,15 @@ public final class DbUtil implements AutoCloseable {
     /** Caller closes the connection with try-with-resources. */
     public Connection getConnection() throws SQLException {
         return dataSource.getConnection();
+    }
+
+    /** LISTEN is connection-scoped. Keep it out of the pool, including with a one-slot pool. */
+    public Connection openNotificationConnection() throws SQLException {
+        var properties = new Properties();
+        properties.setProperty("user", dataSource.getUsername());
+        properties.setProperty("password", dataSource.getPassword());
+        properties.setProperty("connectTimeout", "5");
+        return DriverManager.getConnection(dataSource.getJdbcUrl(), properties);
     }
 
     /** DAO methods in this operation must share the supplied connection. */

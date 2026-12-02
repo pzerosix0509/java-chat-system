@@ -1,5 +1,6 @@
 package com.chatapp.user;
 
+import com.chatapp.user.session.UserSession;
 import com.chatapp.user.navigation.UserNavigator;
 import com.chatapp.common.config.AppConfig;
 import com.chatapp.common.config.ConfigLoader;
@@ -18,6 +19,10 @@ public class UserApp extends Application {
 
     public AppConfig getAppConfig() {
         return config;
+    }
+
+    @Override public void stop() {
+        UserSession.instance().attach(null);
     }
 
     @Override
