@@ -67,8 +67,13 @@ public final class ChatClientAuthGateway implements AuthGateway {
 
     @Override
     public CompletableFuture<AuthResult> login(LoginRequest request) {
+        return login(request, "USER");
+    }
+
+    public CompletableFuture<AuthResult> login(LoginRequest request, String role) {
         ObjectNode payload = MAPPER.createObjectNode();
         payload.put("identifier", request.identifier());
+        payload.put("role", role);
         payload.put("password", request.password());
         return exchange(LOGIN_TYPE, payload);
     }
@@ -108,6 +113,8 @@ public final class ChatClientAuthGateway implements AuthGateway {
                 if (failure != null) {
                     Throwable cause = failure;
                     while (cause instanceof CompletionException) cause = cause.getCause();
+                    if (cause instanceof Protocol.Failure remote && LOGOUT_TYPE.equals(type)
+                            && "INVALID_SESSION".equals(remote.code())) return null;
                     if (cause instanceof Protocol.Failure remote)
                         throw new AuthFailure(remote.code(), remote.getMessage());
                     if (cause instanceof TimeoutException || cause instanceof java.net.SocketTimeoutException)
@@ -162,7 +169,8 @@ public final class ChatClientAuthGateway implements AuthGateway {
             result.path("userId").asLong(result.path("id").asLong(0L)),
             firstText(result, "username", "login"),
             firstText(result, "fullName", "name"),
-            firstText(result, "role")
+            firstText(result, "role"),
+            firstText(result, "email")
         );
     }
 

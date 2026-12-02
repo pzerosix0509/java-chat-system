@@ -6,6 +6,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 import com.chatapp.user.auth.AuthGateway;
+import com.chatapp.user.auth.AuthFailure;
 import com.chatapp.user.auth.AuthResult;
 import com.chatapp.user.auth.ChatClientAuthGateway;
 import com.chatapp.user.navigation.UserNavigator;
@@ -35,6 +36,7 @@ public class MainLayoutController {
     private Consumer<Optional<AuthResult>> sessionListener;
     private UserRoute currentRoute;
     private boolean groupMode;
+    private boolean loggingOut;
 
     @FXML
     private void initialize() {
@@ -81,6 +83,8 @@ public class MainLayoutController {
 
     @FXML
     private void handleLogout() {
+        if (loggingOut) return;
+        loggingOut = true;
         String token = session.current()
             .map(AuthResult::sessionToken)
             .orElse("");
@@ -90,6 +94,11 @@ public class MainLayoutController {
             : gateway.logout(token);
 
         logout.whenComplete((ignored, error) -> Platform.runLater(() -> {
+            loggingOut = false;
+            if (error != null) {
+                statusLabel.setText(AuthFailure.message(error));
+                return;
+            }
             detach();
             session.clear();
             showLogin();

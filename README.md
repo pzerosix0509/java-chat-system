@@ -68,6 +68,7 @@ Lệnh `server` mở TCP listener. Giữ terminal này chạy và mở terminal 
 
 Client in hai response: PONG và ECHO giữ nguyên chuỗi tiếng Việt, emoji và số.
 Xem [protocol TCP, API client và cách đăng ký handler](docs/core-02.md).
+
 Nhấn Ctrl+C ở terminal server để dừng. Lệnh `config-check --connect-db` thực hiện
 `SELECT 1` thật trên database đã tạo, không tự tạo/import schema.
 Bộ nộp DB mới/seed và migration nằm trong [`script/`](script/README.md).
@@ -89,6 +90,26 @@ Máy phát triển này đã kiểm chứng cả Admin/User với ZuluFX 21.0.13
 
 Chi tiết phiên bản, API cấu hình, test UI, CI và minh chứng:
 [`docs/core-01.md`](docs/core-01.md).
+
+### Kiểm tra xác thực User và Admin (#11)
+
+Giữ server chạy với PostgreSQL đã import schema. Mở User UI, đăng ký tài khoản,
+đăng nhập bằng username hoặc email rồi đăng xuất. Với DB đã nạp dữ liệu demo,
+dùng `demo_admin` trong Admin UI và `demo_an` trong User UI. Mật khẩu demo
+được ghi trong [hướng dẫn dữ liệu mẫu](script/README.md). Đăng nhập chéo hai
+ứng dụng hoặc dùng tài khoản `demo_locked` phải bị từ chối.
+
+`AUTH_LOGIN` nhận `identifier`, `password` và `role` (mặc định `USER`).
+`AUTH_REGISTER` luôn gán `USER`. Cả hai trả về `userId`, `username`, `fullName`,
+`email`, `role` và `sessionToken`. `AUTH_LOGOUT` nhận `sessionToken` và kết thúc
+phiên tương ứng. Phiên có thời hạn 12 giờ từ lúc cấp, được xác minh từ DB và
+vẫn áp dụng cùng hạn sau khi khởi động lại server. Các handler cần danh tính
+gọi `AccountAuthService.requireUserId(token)`. DB chỉ giữ giá trị băm rút gọn
+của token trong `user_sessions.session_id`.
+
+Đối chiếu `login_history.login_status` và `user_sessions.ended_at` trước và sau
+logout. Bộ `AccountAuthIT` chạy qua socket và PostgreSQL với profile `postgres-it`
+của CI, bao gồm tài khoản trùng, sai role, tài khoản bị khóa/xóa và phiên hết hạn.
 
 ---
 

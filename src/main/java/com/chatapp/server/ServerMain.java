@@ -2,6 +2,8 @@ package com.chatapp.server;
 
 import com.chatapp.common.config.AppConfig;
 import com.chatapp.common.config.ConfigLoader;
+import com.chatapp.common.security.PasswordHasher;
+import com.chatapp.common.util.DbUtil;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -18,10 +20,12 @@ public final class ServerMain {
     public static void main(String[] args) throws IOException {
         AppConfig config = ConfigLoader.load();
         config.validateServer();
-        try (ServerSocket listener = new ServerSocket()) {
+        try (var database = new DbUtil(config.database()); ServerSocket listener = new ServerSocket()) {
+            var router = new MessageRouter();
+            new AccountAuthService(database, new PasswordHasher(config.passwordAlgorithm())).registerHandlers(router);
             listener.bind(new InetSocketAddress(config.server().host(), config.server().port()));
             LOG.info("TCP server listening on {}", listener.getLocalSocketAddress());
-            try (var server = new ChatServer(listener, new MessageRouter())) {
+            try (var server = new ChatServer(listener, router)) {
                 Thread hook = new Thread(() -> {
                     try { server.close(); } catch (IOException ex) { LOG.warn("Socket shutdown failed", ex); }
                 }, "chat-server-shutdown");

@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.util.List;
 
 import com.chatapp.admin.dto.AdminProfile;
+import com.chatapp.admin.service.AdminAuthService;
+import com.chatapp.user.auth.AuthFailure;
+import javafx.application.Platform;
 import com.chatapp.admin.dto.GroupRow;
 import com.chatapp.admin.dto.SpamReportRow;
 import com.chatapp.admin.dto.UserRow;
@@ -21,6 +24,12 @@ import javafx.util.Duration;
 import javafx.stage.Stage;
 
 public class AdminShellController {
+    private AdminAuthService authService;
+    private boolean loggingOut;
+
+    public void setAuthService(AdminAuthService authService) {
+        this.authService = authService;
+    }
 
     @FXML
     private StackPane contentHost;
@@ -299,15 +308,24 @@ public class AdminShellController {
 
     @FXML
     private void handleLogout() {
+        if (loggingOut) return;
+        loggingOut = true;
         Stage stage = (Stage) contentHost
             .getScene()
             .getWindow();
 
-        try {
-            AdminNavigator.showLogin(stage);
-        } catch (IOException exception) {
-            exception.printStackTrace();
-        }
+        authService.logout().whenCompleteAsync((ignored, failure) -> {
+            loggingOut = false;
+            if (failure != null) {
+                pageTitleLabel.setText(AuthFailure.message(failure));
+                return;
+            }
+            try {
+                AdminNavigator.showLogin(stage);
+            } catch (IOException exception) {
+                stage.close();
+            }
+        }, Platform::runLater);
     }
 
     private void activateMenu(
