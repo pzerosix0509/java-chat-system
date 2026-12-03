@@ -22,8 +22,14 @@ public final class ServerMain {
         config.validateServer();
         try (var database = new DbUtil(config.database()); ServerSocket listener = new ServerSocket()) {
             var router = new MessageRouter();
-            new AccountAuthService(database, new PasswordHasher(config.passwordAlgorithm())).registerHandlers(router,
+            var accountAuth = new AccountAuthService(
+                    database,
+                    new PasswordHasher(config.passwordAlgorithm())
+            );
+
+            accountAuth.registerHandlers(router,
                 java.time.Duration.ofSeconds(config.server().presenceTimeoutSeconds()), java.time.Clock.systemUTC());
+            new UserProfileHandler(accountAuth, database).registerHandlers(router);
             listener.bind(new InetSocketAddress(config.server().host(), config.server().port()));
             LOG.info("TCP server listening on {}", listener.getLocalSocketAddress());
             try (var server = new ChatServer(listener, router)) {

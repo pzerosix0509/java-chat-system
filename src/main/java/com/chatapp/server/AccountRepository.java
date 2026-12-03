@@ -1,8 +1,15 @@
 package com.chatapp.server;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.UUID;
+import java.time.LocalDate;
+import java.util.Optional;
+import com.chatapp.common.dto.UserProfile;
+import com.chatapp.common.dto.ProfileUpdate;
+import java.sql.Types;
 
 final class AccountRepository {
     record Account(long id, String username, String name, String email, String encoded, String status, boolean hasRole) {}
@@ -102,6 +109,115 @@ final class AccountRepository {
             try (var rows = query.executeQuery()) {
                 return rows.next() ? rows.getLong(1) : null;
             }
+        }
+    }
+
+    static boolean hasUserRole(Connection db, long userId) throws SQLException {
+        String sql = """
+        SELECT 1
+        FROM user_roles ur
+        JOIN roles r ON ur.role_id = r.role_id
+        WHERE ur.user_id = ?
+        AND r.role_code = 'USER'
+        """;
+
+        try (PreparedStatement statement = db.prepareStatement(sql)) {
+            statement.setLong(1, userId);
+            try(ResultSet rows = statement.executeQuery()) {
+                return rows.next();
+            }
+        }
+    }
+
+    static Optional<UserProfile> findProfileByUserId(Connection db, long userId) throws SQLException {
+        String sql = """
+        SELECT username, full_name, address, birth_date, gender, email
+        FROM users
+        WHERE user_id = ?
+        """;
+
+
+
+        try (PreparedStatement statement = db.prepareStatement(sql)) {
+            statement.setLong(1, userId);
+
+            try(ResultSet rows = statement.executeQuery()) {
+                if (!rows.next()) {
+                    return Optional.empty();
+                }
+
+                UserProfile profile = new UserProfile(
+                    rows.getString("username"),
+                    rows.getString("full_name"),
+                    rows.getString("address"),
+                    rows.getObject("birth_date", LocalDate.class),
+                    rows.getString("gender"),
+                    rows.getString("email")
+                );
+
+                return Optional.of(profile);
+
+            }
+        }
+
+    }
+
+    static Optional<UserProfile> updateProfile (Connection db, long userId, ProfileUpdate update) throws SQLException{
+        String selectEmailSql = """
+        SELECT email
+        FROM users
+        WHERE user_id = ? AND status = 'ACTIVE'
+        FOR UPDATE
+        """;
+
+        String oldEmail;
+        try (PreparedStatement statement = db.prepareStatement(selectEmailSql)) {
+            statement.setLong(1, userId);
+
+            try (ResultSet rows = statement.executeQuery()) {
+                if(!rows.next()) {
+                    return Optional.empty();
+                }
+
+                oldEmail = rows.getString("email");
+            }
+        }
+
+        String updateSql = """
+        UPDATE users
+        SET full_name = ?, address = ?, birth_date = ?, gender = ?, email = ?
+        WHERE user_id = ?
+        """;
+
+        try (PreparedStatement statement = db.prepareStatement(updateSql)) {
+            statement.setString(1, update.fullName());
+            statement.setString(2, update.address());
+            statement.setObject(3, update.birthDate());
+            statement.setString(4, update.gender());
+            statement.setString(5, update.email());
+            statement.setLong(6, userId);
+            statement.executeUpdate();
+        }
+
+        if (!oldEmail.equals(update.email())) {
+        invalidatePendingResetTokens(db, userId);
+        }
+
+        return findProfileByUserId(db, userId);
+    }
+
+    private static void invalidatePendingResetTokens(Connection db, long userId) throws SQLException {
+        String sql = """
+                UPDATE password_reset_tokens
+                SET used_at = statement_timestamp()
+                WHERE user_id = ?
+                AND used_at IS NULL
+                AND expires_at > statement_timestamp()
+                """;
+
+        try (PreparedStatement statement = db.prepareStatement(sql)) {
+            statement.setLong(1, userId);
+            statement.executeUpdate();
         }
     }
 

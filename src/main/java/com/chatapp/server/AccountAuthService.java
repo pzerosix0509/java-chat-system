@@ -8,6 +8,8 @@ import com.chatapp.common.security.PasswordHasher;
 import com.chatapp.common.util.DbUtil;
 import com.chatapp.user.auth.AuthValidation;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import java.net.ProtocolException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.UUID;
@@ -166,4 +168,16 @@ public final class AccountAuthService {
         if (value == null || value.indexOf(0) >= 0) throw new Protocol.Failure("VALIDATION", "Trường không hợp lệ: " + field);
         return value;
     }
+
+    void requireUserRole(long userId) throws Protocol.Failure {
+        boolean hasUserRole = transact(db -> AccountRepository.hasUserRole(db, userId));
+        if (!hasUserRole) {
+            throw new Protocol.Failure(
+                "FORBIDDEN",
+                "Tài khoản không có quyền truy cập chức năng User."
+        );
+        }
+    }
+
+
 }

@@ -2,6 +2,9 @@ package com.chatapp.user.auth;
 
 import java.util.Optional;
 import java.util.regex.Pattern;
+import com.chatapp.common.dto.ProfileUpdate;
+import java.time.LocalDate;
+import java.util.Set;
 
 /** Pure validation shared by the login/register presenters and their tests. */
 public final class AuthValidation {
@@ -54,5 +57,37 @@ public final class AuthValidation {
 
     private static boolean blank(String value) {
         return trim(value).isEmpty();
+    }
+
+    private static final Set<String> PROFILE_GENDERS = Set.of(
+        "MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY"
+    );
+
+    public static Optional<String> validateProfileUpdate(
+            ProfileUpdate update,
+            LocalDate today
+    ) {
+        if (update.fullName().length() < 2 || update.fullName().length() > 150) {
+            return Optional.of("Họ tên phải có từ 2 đến 150 ký tự.");
+        }
+
+        if (update.address() != null && update.address().length() > 255) {
+            return Optional.of("Địa chỉ không được vượt quá 255 ký tự.");
+        }
+
+        if (update.birthDate() != null && update.birthDate().isAfter(today)) {
+            return Optional.of("Ngày sinh không được nằm trong tương lai.");
+        }
+
+        if (update.gender() == null || !PROFILE_GENDERS.contains(update.gender())) {
+            return Optional.of("Vui lòng chọn giới tính hợp lệ.");
+        }
+
+        if (update.email().length() > 254
+                || !EMAIL.matcher(update.email()).matches()) {
+            return Optional.of("Email không hợp lệ.");
+        }
+
+        return Optional.empty();
     }
 }
