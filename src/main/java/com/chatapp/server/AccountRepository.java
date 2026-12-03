@@ -75,6 +75,16 @@ final class AccountRepository {
 
     static void startSession(Connection db, long userId, UUID key, String role) throws SQLException {
         // The caller owns the users row lock until both updates and the audit entry commit.
+        endSessions(db, userId);
+        try (var insert = db.prepareStatement("INSERT INTO user_sessions(user_id, session_id, login_role) VALUES (?, ?, ?)")) {
+            insert.setLong(1, userId);
+            insert.setObject(2, key);
+            insert.setString(3, role);
+            insert.executeUpdate();
+        }
+    }
+
+    static void endSessions(Connection db, long userId) throws SQLException {
         try (var end = db.prepareStatement("""
                 UPDATE user_sessions SET ended_at = GREATEST(started_at, clock_timestamp())
                 WHERE user_id = ? AND ended_at IS NULL
@@ -82,11 +92,43 @@ final class AccountRepository {
             end.setLong(1, userId);
             end.executeUpdate();
         }
-        try (var insert = db.prepareStatement("INSERT INTO user_sessions(user_id, session_id, login_role) VALUES (?, ?, ?)")) {
-            insert.setLong(1, userId);
-            insert.setObject(2, key);
-            insert.setString(3, role);
-            insert.executeUpdate();
+    }
+
+    static String lockPasswordHash(Connection db, long userId) throws SQLException {
+        try (var query = db.prepareStatement("""
+                SELECT password_hash FROM users WHERE user_id = ? AND status = 'ACTIVE' FOR UPDATE
+                """)) {
+            query.setLong(1, userId);
+            try (var rows = query.executeQuery()) {
+                return rows.next() ? rows.getString(1) : null;
+            }
+        }
+    }
+
+    static boolean isLiveSession(Connection db, long userId, UUID key) throws SQLException {
+        try (var query = db.prepareStatement("""
+                SELECT 1 FROM user_sessions s
+                WHERE s.user_id = ? AND s.session_id = ? AND s.ended_at IS NULL
+                  AND s.started_at > statement_timestamp() - INTERVAL '12 hours'
+                  AND EXISTS (
+                      SELECT 1 FROM user_roles ur JOIN roles r USING (role_id)
+                      WHERE ur.user_id = s.user_id AND r.role_code = s.login_role
+                  )
+                FOR UPDATE OF s
+                """)) {
+            query.setLong(1, userId);
+            query.setObject(2, key);
+            try (var rows = query.executeQuery()) {
+                return rows.next();
+            }
+        }
+    }
+
+    static void updatePasswordHash(Connection db, long userId, String hash) throws SQLException {
+        try (var update = db.prepareStatement("UPDATE users SET password_hash = ? WHERE user_id = ?")) {
+            update.setString(1, hash);
+            update.setLong(2, userId);
+            if (update.executeUpdate() != 1) throw new SQLException("Account password update missed its row");
         }
     }
 

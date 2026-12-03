@@ -9,7 +9,6 @@ import com.chatapp.common.util.DbUtil;
 import com.chatapp.user.auth.AuthValidation;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import java.net.ProtocolException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.UUID;
@@ -49,7 +48,46 @@ public final class AccountAuthService {
             sessions.loggedOut(useSession(token, true), token, events);
             return Protocol.object();
         });
+        router.register(DomainRequest.AUTH_PASSWORD_CHANGE.name(), withPasswordCapacity((payload, peer) -> {
+            long userId = router.authenticatedUserId(peer);
+            changePassword(userId, sessions.boundSessionKey(userId, peer), payload);
+            sessions.passwordChanged(userId, peer);
+            return Protocol.object();
+        }));
         return sessions;
+    }
+
+    private enum PasswordChangeResult { CHANGED, INVALID_SESSION, FORBIDDEN, WRONG_PASSWORD }
+
+    private void changePassword(long userId, UUID sessionKey, ObjectNode payload) throws Protocol.Failure {
+        String current = text(payload, "currentPassword");
+        String next = text(payload, "newPassword");
+        var problem = AuthValidation.validateNewPassword(next);
+        if (current.isEmpty()) throw new Protocol.Failure("VALIDATION", "Vui lòng nhập mật khẩu hiện tại.");
+        if (problem.isPresent()) throw new Protocol.Failure("VALIDATION", problem.get());
+        if (!passwords.supports(next)) {
+            throw new Protocol.Failure("VALIDATION", "Mật khẩu vượt quá độ dài mà thuật toán hỗ trợ.");
+        }
+
+        PasswordChangeResult result = transact(db -> {
+            String hash = AccountRepository.lockPasswordHash(db, userId);
+            if (hash == null || !AccountRepository.isLiveSession(db, userId, sessionKey)) {
+                return PasswordChangeResult.INVALID_SESSION;
+            }
+            if (!AccountRepository.hasUserRole(db, userId)) return PasswordChangeResult.FORBIDDEN;
+            if (!passwords.verify(current, hash)) return PasswordChangeResult.WRONG_PASSWORD;
+
+            AccountRepository.updatePasswordHash(db, userId, passwords.hash(next));
+            AccountRepository.endSessions(db, userId);
+            return PasswordChangeResult.CHANGED;
+        });
+
+        switch (result) {
+            case CHANGED -> { }
+            case INVALID_SESSION -> throw SessionCredential.invalid();
+            case FORBIDDEN -> throw new Protocol.Failure("FORBIDDEN", "Cần quyền User để đổi mật khẩu.");
+            case WRONG_PASSWORD -> throw new Protocol.Failure("INVALID_CREDENTIALS", "Mật khẩu hiện tại không đúng.");
+        }
     }
 
     private ObjectNode bindResult(ServerSessionManager sessions, MessageRouter.Events peer, ObjectNode result)

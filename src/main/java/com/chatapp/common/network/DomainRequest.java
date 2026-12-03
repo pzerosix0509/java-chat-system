@@ -4,6 +4,7 @@ package com.chatapp.common.network;
 public enum DomainRequest {
     AUTH_LOGIN(Login.class), AUTH_REGISTER(Register.class), AUTH_LOGOUT(Logout.class), AUTH_PROFILE_GET(ProfileGet.class), AUTH_PROFILE_UPDATE(ProfileUpdateRequest.class),
     USER_GET(UserId.class), FRIEND_REQUEST(UserId.class), BLOCK_ADD(UserId.class),
+    AUTH_PASSWORD_CHANGE(PasswordChange.class),
     CHAT_SEND(Send.class), CHAT_HISTORY(History.class),
     GROUP_MEMBERS(GroupId.class), KEY_GET(KeyVersion.class),
     REPORT_CREATE(SpamReport.class), ADMIN_GET_USER(UserId.class), LLM_REWRITE(Rewrite.class);
@@ -19,6 +20,7 @@ public enum DomainRequest {
     }
     public record Register(String fullName, String username, String email, String password) {}
     public record Logout(String sessionToken) {}
+    public record PasswordChange(String currentPassword, String newPassword) {}
     public record ProfileGet() {}
     public record ProfileUpdateRequest(String fullName, String address, String birthDate, String gender, String email) {}
     public record UserId(long userId) {}

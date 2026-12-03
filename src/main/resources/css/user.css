@@ -261,3 +261,35 @@
 .profile-edit-form .profile-edit-action:focused {
     -fx-border-color: -text-primary;
 }
+
+.password-change-card {
+    -fx-padding: 24px;
+    -fx-border-color: -border;
+    -fx-border-radius: 16px;
+}
+
+.password-change-title {
+    -fx-font-size: 22px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -text-primary;
+}
+
+.password-change-hint,
+.password-change-status {
+    -fx-text-fill: -text-muted;
+}
+
+.password-change-status:error {
+    -fx-text-fill: #B42318;
+}
+
+.password-change-progress {
+    -fx-progress-color: -brand-orange;
+}
+
+.auth-login-notice {
+    -fx-background-color: #E9F7EF;
+    -fx-background-radius: 8px;
+    -fx-text-fill: #166534;
+    -fx-padding: 8px 10px;
+}

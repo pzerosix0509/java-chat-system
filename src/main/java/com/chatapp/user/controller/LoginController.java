@@ -43,6 +43,8 @@ public class LoginController {
     @FXML
     private Label errorLabel;
 
+    @FXML private Label loginNoticeLabel;
+
     private final UserSession session = UserSession.instance();
     private final ChatClientAuthGateway gateway = new ChatClientAuthGateway();
 
@@ -55,6 +57,11 @@ public class LoginController {
         visiblePasswordField.textProperty()
             .bindBidirectional(passwordField.textProperty());
         hideError();
+        session.takeLoginNotice().ifPresent(notice -> {
+            loginNoticeLabel.setText(notice);
+            loginNoticeLabel.setManaged(true);
+            loginNoticeLabel.setVisible(true);
+        });
 
         presenter = new AuthFormPresenter(
             gateway, session, Platform::runLater
@@ -86,6 +93,8 @@ public class LoginController {
     @FXML
     private void handleLogin() {
         hideError();
+        loginNoticeLabel.setManaged(false);
+        loginNoticeLabel.setVisible(false);
         presenter.login(usernameField.getText(), passwordField.getText());
     }
 

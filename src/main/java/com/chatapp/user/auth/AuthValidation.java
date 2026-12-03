@@ -42,10 +42,30 @@ public final class AuthValidation {
         if (mail.length() > 254 || !EMAIL.matcher(mail).matches()) {
             return Optional.of("Email không hợp lệ.");
         }
+        var passwordProblem = validateNewPassword(password);
+        if (passwordProblem.isPresent()) return passwordProblem;
+        if (!password.equals(confirmPassword)) {
+            return Optional.of("Mật khẩu xác nhận không khớp.");
+        }
+        return Optional.empty();
+    }
+
+    public static Optional<String> validateNewPassword(String password) {
         if (password == null || password.length() < 8) {
             return Optional.of("Mật khẩu phải có ít nhất 8 ký tự.");
         }
-        if (!password.equals(confirmPassword)) {
+        return Optional.empty();
+    }
+
+    public static Optional<String> validatePasswordChange(
+            String currentPassword, String newPassword, String confirmation
+    ) {
+        if (currentPassword == null || currentPassword.isEmpty()) {
+            return Optional.of("Vui lòng nhập mật khẩu hiện tại.");
+        }
+        var problem = validateNewPassword(newPassword);
+        if (problem.isPresent()) return problem;
+        if (!newPassword.equals(confirmation)) {
             return Optional.of("Mật khẩu xác nhận không khớp.");
         }
         return Optional.empty();

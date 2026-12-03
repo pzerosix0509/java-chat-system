@@ -110,6 +110,64 @@ class AccountAuthIT {
         assertThrows(Protocol.Failure.class, () -> auth.requireUserId(renewed.sessionToken()));
     }
 
+    @Test void passwordChangeVerifiesCurrentPasswordAndRevokesSessionsOverTcp() throws Exception {
+        var replaced = register("Tester", EMAIL);
+        String next = " New socket password ";
+        try (var wire = new ChatClient("127.0.0.1", port, TIMEOUT)) {
+            assertEquals("INVALID_SESSION", passwordChangeFailure(wire, PASSWORD, next));
+            var login = wire.request("AUTH_LOGIN",
+                    Protocol.object().put("identifier", EMAIL).put("password", PASSWORD), TIMEOUT).join();
+            String current = login.at("/result/sessionToken").textValue();
+            String previousHash = value("SELECT password_hash FROM users");
+
+            assertEquals("INVALID_CREDENTIALS", passwordChangeFailure(wire, "wrong password", next));
+            assertEquals("VALIDATION", passwordChangeFailure(wire, PASSWORD, "short"));
+            assertEquals(previousHash, value("SELECT password_hash FROM users"));
+            assertEquals(replaced.userId(), auth.requireUserId(current));
+
+            var reply = wire.request("AUTH_PASSWORD_CHANGE",
+                    Protocol.object().put("currentPassword", PASSWORD).put("newPassword", next), TIMEOUT).join();
+            assertTrue(reply.path("ok").booleanValue());
+            assertTrue(reply.path("result").isEmpty());
+            String storedHash = value("SELECT password_hash FROM users");
+            assertTrue(storedHash.startsWith("$argon2id$"));
+            assertNotEquals(next, storedHash);
+            assertNotEquals(previousHash, storedHash);
+            assertEquals("0", value("SELECT count(*) FROM user_sessions WHERE ended_at IS NULL"));
+            assertThrows(Protocol.Failure.class, () -> auth.requireUserId(current));
+            assertThrows(Protocol.Failure.class, () -> auth.requireUserId(replaced.sessionToken()));
+        }
+        assertEquals("INVALID_CREDENTIALS", rejection(() -> login(EMAIL, PASSWORD)));
+        assertEquals("INVALID_CREDENTIALS", rejection(() -> login(EMAIL, next.trim())));
+        assertEquals(replaced.userId(), login(EMAIL, next).userId());
+    }
+
+    @Test void failedPasswordSessionRevocationRollsBackHash() throws Exception {
+        register("Tester", EMAIL);
+        try (var wire = new ChatClient("127.0.0.1", port, TIMEOUT)) {
+            var login = wire.request("AUTH_LOGIN",
+                    Protocol.object().put("identifier", EMAIL).put("password", PASSWORD), TIMEOUT).join();
+            String current = login.at("/result/sessionToken").textValue();
+            String previousHash = value("SELECT password_hash FROM users");
+            execute("""
+                    ALTER TABLE user_sessions ADD CONSTRAINT force_revoke_failure
+                    CHECK (ended_at IS NULL) NOT VALID
+                    """);
+
+            assertEquals("DATABASE", passwordChangeFailure(wire, PASSWORD, "new socket password"));
+            assertEquals(previousHash, value("SELECT password_hash FROM users"));
+            assertEquals("1", value("SELECT count(*) FROM user_sessions WHERE ended_at IS NULL"));
+            assertTrue(wire.request("HEARTBEAT", Protocol.object(), TIMEOUT).join().path("ok").booleanValue());
+            assertNotNull(current);
+        }
+    }
+
+    private static String passwordChangeFailure(ChatClient wire, String current, String next) {
+        var failure = assertThrows(CompletionException.class, () -> wire.request("AUTH_PASSWORD_CHANGE",
+                Protocol.object().put("currentPassword", current).put("newPassword", next), TIMEOUT).join());
+        return assertInstanceOf(Protocol.Failure.class, failure.getCause()).code();
+    }
+
     @Test void loginRequiresDatabaseRoleAndActiveStatusForBothClients() throws Exception {
         var account = register("Tester", EMAIL);
         try (var adminGateway = gateway()) {
