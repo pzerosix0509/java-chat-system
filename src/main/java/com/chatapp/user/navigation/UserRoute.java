@@ -13,6 +13,10 @@ public enum UserRoute {
         "/fxml/user/forgot_password.fxml",
         "MyBrand - Quên mật khẩu"
     ),
+    FORGOT_PASSWORD_OTP(
+            "/fxml/user/forgot_password_otp.fxml",
+            "MyBrand - Quên mật khẩu"
+    ),
     FORGOT_SUCCESS(
         "/fxml/user/forgot_password_success.fxml",
         "MyBrand - Gửi email thành công"

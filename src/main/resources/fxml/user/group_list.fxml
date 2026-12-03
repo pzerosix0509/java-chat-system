@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
+<?import java.net.URL?>
+
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.layout.VBox?>
@@ -15,4 +17,9 @@
         <Label text="Tạo/quản lý nhóm và thành viên thuộc GROUP-01 (#22)."
                wrapText="true" maxWidth="520" />
     </children>
+    <stylesheets>
+        <URL value="@../../css/common.css" />
+        <URL value="@../../css/user.css" />
+        <URL value="@../../css/chat.css" />
+    </stylesheets>
 </VBox>
