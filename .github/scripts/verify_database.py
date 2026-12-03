@@ -103,6 +103,11 @@ def assert_equal(actual, expected):
     assert actual == expected, f'Expected {expected!r}; actual {actual!r}'
 
 
+def apply_migrations(database):
+    for file in sorted((ROOT / 'script/migrations').glob('*.sql')):
+        psql(database, file=file)
+
+
 def verify_bundle():
     def normalized(text):
         text = re.sub(r'--[^\n]*', '', text)
@@ -114,9 +119,11 @@ def verify_bundle():
     assert_equal(normalized((ROOT / 'script/02_create_tables.sql').read_text(encoding='utf-8-sig')), normalized(source))
     assert_equal(normalized((ROOT / 'script/05_views_and_reports.sql').read_text(encoding='utf-8-sig')),
                  normalized((ROOT / 'database/sql/schema/60_views.sql').read_text(encoding='utf-8-sig')))
-    for file in (ROOT / 'database/sql/migrations').glob('*.sql'):
-        assert_equal((ROOT / 'script/migrations' / file.name).read_text(encoding='utf-8-sig'),
-                     file.read_text(encoding='utf-8-sig'))
+    canonical = {file.name: file for file in (ROOT / 'database/sql/migrations').glob('*.sql')}
+    submission = {file.name: file for file in (ROOT / 'script/migrations').glob('*.sql')}
+    assert_equal(sorted(submission), sorted(canonical))
+    for name, file in canonical.items():
+        assert_equal(submission[name].read_text(encoding='utf-8-sig'), file.read_text(encoding='utf-8-sig'))
 
 
 fresh = None
@@ -222,13 +229,11 @@ try:
     legacy_before = legacy_rows(legacy)
     # Simulate the documented pre-001 LLM baseline.
     psql(legacy, sql='ALTER TABLE llm_usage_logs DROP COLUMN conversation_id, DROP COLUMN source_message_id, DROP COLUMN error_message')
-    for file in sorted((ROOT / 'script/migrations').glob('*.sql')):
-        psql(legacy, file=file)
+    apply_migrations(legacy)
     record('TC-DATA-011 legacy migrations reach current schema', lambda: assert_equal(catalog(legacy), catalog(fresh)))
     record('TC-DATA-012 all legacy rows survive', lambda: assert_equal(legacy_rows(legacy), legacy_before))
     snapshot = fingerprint(legacy)
-    for file in sorted((ROOT / 'script/migrations').glob('*.sql')):
-        psql(legacy, file=file)
+    apply_migrations(legacy)
     record('TC-DATA-013 migration replay preserves data/catalog', lambda: (
         assert_equal(fingerprint(legacy), snapshot), assert_equal(catalog(legacy), catalog(fresh))))
     rollback = create('rollback')
@@ -251,8 +256,7 @@ try:
     partial = create('partial')
     psql(partial, file=ROOT / 'src/test/resources/data01/legacy-schema.sql')
     psql(partial, sql="ALTER TABLE users ADD COLUMN public_key BYTEA; ALTER TABLE chat_groups ADD COLUMN conversation_type VARCHAR(10)")
-    psql(partial, file=ROOT / 'script/migrations/002_update_auth_and_conversation_constraints.sql')
-    psql(partial, file=ROOT / 'script/migrations/003_single_session.sql')
+    apply_migrations(partial)
     record('TC-DATA-018 partial empty schema upgrade', lambda: assert_equal(catalog(partial), catalog(fresh)))
     record('TC-DATA-019 FK/CHECK/index/trigger catalog audit', lambda: assert_equal(psql(fresh, sql="""
         SELECT
@@ -261,7 +265,7 @@ try:
           (SELECT count(*) FROM pg_indexes WHERE schemaname='public') || ',' ||
           (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
               WHERE c.relnamespace='public'::regnamespace AND NOT t.tgisinternal)
-    """), '33,29,59,4'))
+    """), '33,29,60,4'))
     for table in ['conversations', 'chat_groups']:
         record('TC-DATA-020 updated_at trigger ' + table, lambda t=table: assert_equal(psql(fresh, sql=f"""
             BEGIN;
