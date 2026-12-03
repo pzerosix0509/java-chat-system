@@ -262,6 +262,32 @@
     -fx-border-color: -text-primary;
 }
 
+.reset-card {
+    -fx-padding: 26px;
+    -fx-background-color: white;
+    -fx-background-radius: 16px;
+    -fx-border-color: #eeeeee;
+    -fx-border-radius: 16px;
+}
+
+.reset-card .reset-secondary {
+    -fx-background-color: #fff4ea;
+    -fx-text-fill: #8f4300;
+    -fx-background-radius: 8px;
+    -fx-border-radius: 8px;
+    -fx-border-color: #ffdab8;
+}
+
+.reset-card .reset-secondary:hover {
+    -fx-background-color: #ffe9d5;
+}
+
+.reset-card .reset-code {
+    -fx-font-family: "Monospaced";
+    -fx-font-size: 25px;
+    -fx-alignment: center;
+}
+
 .password-change-card {
     -fx-padding: 24px;
     -fx-border-color: -border;

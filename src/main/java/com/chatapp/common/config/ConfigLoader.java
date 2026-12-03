@@ -24,6 +24,7 @@ public final class ConfigLoader {
         Map.entry("CHATAPP_DB_PASSWORD", "db.password"),
         Map.entry("CHATAPP_SMTP_USERNAME", "mail.username"),
         Map.entry("CHATAPP_SMTP_PASSWORD", "mail.password"),
+        Map.entry("CHATAPP_RESET_OTP_SECRET", "security.reset.otp.secret"),
         Map.entry("CHATAPP_LLM_API_KEY", "llm.api.key")
     );
 

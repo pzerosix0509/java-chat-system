@@ -34,8 +34,18 @@ public final class AppConfig {
         return new Smtp(
             enabled, host, ConfigValues.integer(values, "mail.smtp.port", 1, 65535),
             username, ConfigValues.secret(values, "mail.password", enabled && auth),
-            auth, ConfigValues.bool(values, "mail.smtp.starttls.enable")
+            auth, ConfigValues.bool(values, "mail.smtp.starttls.enable"),
+            values.getProperty("mail.from", username.isBlank() ? "chatapp@example.test" : username).strip(),
+            ConfigValues.integer(values, "mail.smtp.timeout.millis", 100, 60000)
         );
+    }
+
+    public String resetOtpSecret() {
+        String secret = ConfigValues.secret(values, "security.reset.otp.secret", smtp().enabled());
+        if (smtp().enabled() && secret.length() < 32) {
+            throw new ConfigurationException("Invalid configuration: security.reset.otp.secret requires 32 characters");
+        }
+        return secret;
     }
 
     public Llm llm() {
@@ -112,7 +122,7 @@ public final class AppConfig {
 
     public record Smtp(
         boolean enabled, String host, int port, String username, String password,
-        boolean authentication, boolean startTls
+        boolean authentication, boolean startTls, String from, int timeoutMillis
     ) {
         @Override
         public String toString() {

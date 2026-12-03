@@ -4,6 +4,8 @@ import com.chatapp.common.config.AppConfig;
 import com.chatapp.common.config.ConfigLoader;
 import com.chatapp.common.security.PasswordHasher;
 import com.chatapp.common.util.DbUtil;
+import com.chatapp.server.mail.SmtpMailGateway;
+import java.time.Clock;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -20,16 +22,19 @@ public final class ServerMain {
     public static void main(String[] args) throws IOException {
         AppConfig config = ConfigLoader.load();
         config.validateServer();
-        try (var database = new DbUtil(config.database()); ServerSocket listener = new ServerSocket()) {
+        var smtp = config.smtp();
+        var passwords = new PasswordHasher(config.passwordAlgorithm());
+        String otpSecret = smtp.enabled() ? config.resetOtpSecret() : null;
+        try (var database = new DbUtil(config.database());
+             var resets = new PasswordResetHandler(database, passwords, new SmtpMailGateway(smtp), Clock.systemUTC(), otpSecret);
+             ServerSocket listener = new ServerSocket()) {
             var router = new MessageRouter();
-            var accountAuth = new AccountAuthService(
-                    database,
-                    new PasswordHasher(config.passwordAlgorithm())
-            );
+            var accountAuth = new AccountAuthService(database, passwords);
 
             accountAuth.registerHandlers(router,
                 java.time.Duration.ofSeconds(config.server().presenceTimeoutSeconds()), java.time.Clock.systemUTC());
             new UserProfileHandler(accountAuth, database).registerHandlers(router);
+            resets.registerHandlers(router);
             listener.bind(new InetSocketAddress(config.server().host(), config.server().port()));
             LOG.info("TCP server listening on {}", listener.getLocalSocketAddress());
             try (var server = new ChatServer(listener, router)) {

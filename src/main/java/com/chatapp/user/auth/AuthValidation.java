@@ -15,6 +15,10 @@ public final class AuthValidation {
     private AuthValidation() {
     }
 
+    public static boolean validEmail(String email) {
+        return email != null && email.length() <= 254 && email.indexOf(0) < 0 && EMAIL.matcher(email).matches();
+    }
+
     public static Optional<String> validateLogin(String identifier, String password) {
         if (blank(identifier)) {
             return Optional.of("Vui lòng nhập email hoặc tên đăng nhập.");

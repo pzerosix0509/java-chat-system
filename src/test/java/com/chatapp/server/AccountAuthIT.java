@@ -35,6 +35,11 @@ class AccountAuthIT {
     private ChatClientAuthGateway client;
     private AccountAuthService auth;
     private ServerSessionManager sessions;
+    private PasswordResetHandler resets;
+    private final java.util.concurrent.BlockingQueue<String> resetMail = new java.util.concurrent.LinkedBlockingQueue<>();
+    private volatile boolean rejectPasswordMail;
+    private java.util.concurrent.CountDownLatch sendingPassword;
+    private java.util.concurrent.CountDownLatch releasePassword;
     private final java.util.concurrent.atomic.AtomicLong seconds = new java.util.concurrent.atomic.AtomicLong();
     private int port;
 
@@ -58,6 +63,24 @@ class AccountAuthIT {
             public java.time.Instant instant() { return java.time.Instant.ofEpochSecond(seconds.get()); }
         };
         sessions = auth.registerHandlers(router, Duration.ofSeconds(120), clock);
+        new UserProfileHandler(auth, db).registerHandlers(router);
+        resets = new PasswordResetHandler(db, new PasswordHasher("argon2id"), (recipient, subject, body) -> {
+            if (subject.contains("Mật khẩu mới")) {
+                if (rejectPasswordMail) return com.chatapp.server.mail.MailGateway.Result.REJECTED;
+                if (sendingPassword != null) {
+                    sendingPassword.countDown();
+                    try {
+                        if (!releasePassword.await(8, TimeUnit.SECONDS)) return com.chatapp.server.mail.MailGateway.Result.UNKNOWN;
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        return com.chatapp.server.mail.MailGateway.Result.UNKNOWN;
+                    }
+                }
+            }
+            resetMail.add(body);
+            return com.chatapp.server.mail.MailGateway.Result.ACCEPTED;
+        }, clock, "an-isolated-reset-key-for-integration-testing");
+        resets.registerHandlers(router);
         router.register("TEST_ACTION", (payload, peer) -> {
             var result = Protocol.object().put("actor", router.authenticatedUserId(peer));
             peer.send("ACTION_DONE", result);
@@ -77,11 +100,169 @@ class AccountAuthIT {
         if (client != null) client.close();
         if (server != null) server.close();
         if (serving != null) serving.get(5, TimeUnit.SECONDS);
+        if (resets != null) resets.close();
         if (db != null) db.close();
         if (fixture != null) {
             try (Connection cleanup = fixture; var statement = cleanup.createStatement()) {
                 statement.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
             }
+        }
+    }
+
+    @Test void resetResendConcurrentConfirmationAndLoginOverTcp() throws Exception {
+        var account = register("Tester", EMAIL);
+        String original = requestReset(EMAIL);
+        String previousOtp = awaitOtp(original);
+        seconds.addAndGet(60);
+        String replacement = requestReset(EMAIL);
+        String otp = awaitOtp(replacement);
+        assertEquals("OTP_INVALID_OR_EXPIRED", resetFailure(original, previousOtp));
+        assertNotEquals(otp, value("SELECT token_hash FROM password_reset_tokens WHERE request_id = '" + replacement + "'"));
+        var first = CompletableFuture.supplyAsync(() -> resetFailure(replacement, otp));
+        var second = CompletableFuture.supplyAsync(() -> resetFailure(replacement, otp));
+        assertEquals(java.util.Set.of("OK", "OTP_INVALID_OR_EXPIRED"), java.util.Set.of(first.join(), second.join()));
+        String password = resetMail.poll(5, TimeUnit.SECONDS).lines().findFirst().orElseThrow().split(": ", 2)[1];
+        assertNull(resetMail.poll(300, TimeUnit.MILLISECONDS));
+        assertThrows(Protocol.Failure.class, () -> auth.requireUserId(account.sessionToken()));
+        assertEquals("INVALID_CREDENTIALS", rejection(() -> login(EMAIL, PASSWORD)));
+        assertEquals(account.userId(), login(EMAIL, password).userId());
+    }
+
+    @Test void resetMailFailureAndExpiryKeepExistingPasswordAndSession() throws Exception {
+        var account = register("Tester", EMAIL);
+        String expired = requestReset(EMAIL);
+        String expiredOtp = awaitOtp(expired);
+        seconds.addAndGet(300);
+        assertEquals("OTP_INVALID_OR_EXPIRED", resetFailure(expired, expiredOtp));
+        try (var wire = new ChatClient("127.0.0.1", port, TIMEOUT)) {
+            String current = loginWire(wire, EMAIL, PASSWORD);
+            String id = requestReset(EMAIL);
+            String otp = awaitOtp(id);
+            rejectPasswordMail = true;
+            assertEquals("RESET_RETRY_REQUIRED", resetFailure(id, otp));
+            assertEquals("OTP_INVALID_OR_EXPIRED", resetFailure(id, otp));
+            assertEquals(account.userId(), auth.requireUserId(current));
+            assertFalse(loginWire(wire, EMAIL, PASSWORD).isBlank());
+        }
+    }
+
+    @Test void resetRollbackKeepsPasswordAndSessionsEvenAfterMailAccepted() throws Exception {
+        var account = register("Tester", EMAIL);
+        String id = requestReset(EMAIL);
+        String otp = awaitOtp(id);
+        execute("ALTER TABLE user_sessions ADD CONSTRAINT fixture_reset_failure CHECK (ended_at IS NULL)");
+        assertEquals("RESET_RETRY_REQUIRED", resetFailure(id, otp));
+        assertNotNull(resetMail.poll(5, TimeUnit.SECONDS));
+        assertEquals("OTP_INVALID_OR_EXPIRED", resetFailure(id, otp));
+        assertEquals(account.userId(), auth.requireUserId(account.sessionToken()));
+        execute("ALTER TABLE user_sessions DROP CONSTRAINT fixture_reset_failure");
+        assertEquals(account.userId(), login(EMAIL, PASSWORD).userId());
+    }
+
+    @Test void resetDoesNotExposeIneligibleAccountsAndEmailChangeInvalidatesOtp() throws Exception {
+        register("Tester", EMAIL);
+        assertEquals(36, requestReset("missing@example.test").length());
+        assertEquals(36, requestReset("ACCOUNT@example.test").length());
+        assertNull(resetMail.poll(250, TimeUnit.MILLISECONDS));
+        String id = requestReset(EMAIL);
+        String otp = awaitOtp(id);
+        execute("UPDATE users SET email = 'new@example.test'");
+        assertEquals("OTP_INVALID_OR_EXPIRED", resetFailure(id, otp));
+        execute("UPDATE users SET status = 'LOCKED'");
+        assertEquals(36, requestReset("new@example.test").length());
+        assertNull(resetMail.poll(250, TimeUnit.MILLISECONDS));
+    }
+
+    @Test void profileRejectsDuplicateUsesSessionIdentityAndSurvivesServerRestart() throws Exception {
+        var account = register("Tester", EMAIL);
+        var other = register("Other", "other@example.test");
+        try (var wire = new ChatClient("127.0.0.1", port, TIMEOUT)) {
+            String token = loginWire(wire, EMAIL, PASSWORD);
+            var draft = profile("other@example.test").put("userId", other.userId());
+            var duplicate = assertThrows(CompletionException.class, () ->
+                wire.request("AUTH_PROFILE_UPDATE", draft, TIMEOUT).join());
+            assertEquals("DUPLICATE_EMAIL", assertInstanceOf(Protocol.Failure.class, duplicate.getCause()).code());
+            var result = wire.request("AUTH_PROFILE_UPDATE", draft.put("email", "after@example.test"), TIMEOUT).join();
+            assertEquals("after@example.test", result.path("result").path("email").asText());
+            assertNotNull(token);
+            assertEquals("other@example.test", value("SELECT email FROM users WHERE user_id = " + other.userId()));
+            assertEquals("after@example.test", value("SELECT email FROM users WHERE user_id = " + account.userId()));
+        }
+        server.close();
+        serving.get(5, TimeUnit.SECONDS);
+        var restartedRouter = new MessageRouter();
+        var restartedAuth = new AccountAuthService(db, new PasswordHasher("argon2id"));
+        restartedAuth.registerHandlers(restartedRouter);
+        new UserProfileHandler(restartedAuth, db).registerHandlers(restartedRouter);
+        var listener = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
+        server = new ChatServer(listener, restartedRouter);
+        serving = CompletableFuture.runAsync(() -> {
+            try { server.serve(); } catch (IOException failure) { throw new UncheckedIOException(failure); }
+        });
+        try (var wire = new ChatClient("127.0.0.1", listener.getLocalPort(), TIMEOUT)) {
+            loginWire(wire, "after@example.test", PASSWORD);
+            var profile = wire.request("AUTH_PROFILE_GET", Protocol.object(), TIMEOUT).join().path("result");
+            assertEquals("Tên mới", profile.path("fullName").asText());
+            assertEquals("after@example.test", profile.path("email").asText());
+        }
+    }
+
+    @Test void concurrentEmailChangeCannotBeOverwrittenByReset() throws Exception {
+        var account = register("Tester", EMAIL);
+        String id = requestReset(EMAIL);
+        String otp = awaitOtp(id);
+        sendingPassword = new java.util.concurrent.CountDownLatch(1);
+        releasePassword = new java.util.concurrent.CountDownLatch(1);
+        var confirmation = CompletableFuture.supplyAsync(() -> resetFailure(id, otp));
+        try {
+            assertTrue(sendingPassword.await(6, TimeUnit.SECONDS));
+            execute("UPDATE users SET email = 'changed@example.test'");
+        } finally {
+            releasePassword.countDown();
+        }
+        assertEquals("RESET_RETRY_REQUIRED", confirmation.join());
+        assertEquals(account.userId(), auth.requireUserId(account.sessionToken()));
+        assertEquals(account.userId(), login("changed@example.test", PASSWORD).userId());
+    }
+
+    private static com.fasterxml.jackson.databind.node.ObjectNode profile(String email) {
+        return Protocol.object().put("fullName", "Tên mới").put("email", email)
+            .put("gender", "MALE").putNull("address").putNull("birthDate");
+    }
+
+    private static String loginWire(ChatClient wire, String email, String password) {
+        return wire.request("AUTH_LOGIN", Protocol.object().put("identifier", email)
+            .put("password", password).put("role", "USER"), TIMEOUT).join()
+            .path("result").path("sessionToken").asText();
+    }
+
+    private String requestReset(String email) throws IOException {
+        try (var wire = new ChatClient("127.0.0.1", port, TIMEOUT)) {
+            return wire.request("AUTH_RESET_REQUEST", Protocol.object().put("email", email), TIMEOUT)
+                .join().path("result").path("requestId").asText();
+        }
+    }
+
+    private String awaitOtp(String id) throws Exception {
+        String body = resetMail.poll(5, TimeUnit.SECONDS);
+        assertNotNull(body);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (value("SELECT count(*) FROM password_reset_tokens WHERE request_id = '" + id + "'").equals("0")) {
+            assertTrue(System.nanoTime() < deadline, "OTP was not persisted");
+            Thread.sleep(20);
+        }
+        return body.lines().findFirst().orElseThrow().split(": ", 2)[1];
+    }
+
+    private String resetFailure(String id, String otp) {
+        try (var wire = new ChatClient("127.0.0.1", port, TIMEOUT)) {
+            wire.request("AUTH_RESET_CONFIRM", Protocol.object().put("requestId", id).put("otp", otp), TIMEOUT).join();
+            return "OK";
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        } catch (CompletionException failure) {
+            if (failure.getCause() instanceof Protocol.Failure protocol) return protocol.code();
+            throw failure;
         }
     }
 

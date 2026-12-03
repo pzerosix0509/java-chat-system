@@ -68,6 +68,7 @@ ON CONFLICT (role_code) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
     reset_id BIGINT GENERATED ALWAYS AS IDENTITY,
+    request_id UUID,
     user_id BIGINT NOT NULL,
     token_hash CHAR(64) NOT NULL,
     created_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -79,6 +80,7 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
     CONSTRAINT chk_reset_expiry CHECK (expires_at > created_at)
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_reset_request_id ON password_reset_tokens(request_id);
 CREATE INDEX IF NOT EXISTS idx_reset_user_expiry ON password_reset_tokens(user_id, expires_at, used_at);
 
 CREATE TABLE IF NOT EXISTS login_history (

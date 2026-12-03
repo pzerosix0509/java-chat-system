@@ -248,7 +248,7 @@ final class AccountRepository {
         return findProfileByUserId(db, userId);
     }
 
-    private static void invalidatePendingResetTokens(Connection db, long userId) throws SQLException {
+    static void invalidatePendingResetTokens(Connection db, long userId) throws SQLException {
         String sql = """
                 UPDATE password_reset_tokens
                 SET used_at = statement_timestamp()
