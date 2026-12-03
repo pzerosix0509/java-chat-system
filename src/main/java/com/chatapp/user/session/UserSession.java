@@ -1,5 +1,6 @@
 package com.chatapp.user.session;
 
+import com.chatapp.common.network.HeartbeatTask;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -14,6 +15,14 @@ public final class UserSession {
 
     private final List<Consumer<Optional<AuthResult>>> listeners = new CopyOnWriteArrayList<>();
     private volatile AuthResult current;
+    private volatile HeartbeatTask transport;
+
+    public HeartbeatTask transport() { return transport; }
+
+    public void attach(HeartbeatTask next) {
+        if (transport != null) transport.close();
+        transport = next;
+    }
 
     public static UserSession instance() {
         return INSTANCE;
@@ -29,6 +38,7 @@ public final class UserSession {
     }
 
     public void clear() {
+        attach(null);
         current = null;
         publish();
     }

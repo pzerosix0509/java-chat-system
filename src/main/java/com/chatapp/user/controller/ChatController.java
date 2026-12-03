@@ -44,6 +44,9 @@ public class ChatController {
     private Node groupConversationRow;
 
     private final ChatGateway gateway;
+    private Consumer<UserRoute> shellNavigation;
+
+    void navigateWithinShell(Consumer<UserRoute> navigation) { shellNavigation = navigation; }
     private final ConversationPresenter presenter;
     private final ObservableList<ChatMessageView> items = FXCollections.observableArrayList();
     private final long openedUserId;
@@ -167,6 +170,7 @@ public class ChatController {
     }
 
     private void navigate(UserRoute route, Node source) {
+        if (shellNavigation != null) { shellNavigation.accept(route); return; }
         if (source == null || source.getScene() == null) {
             return;
         }

@@ -1,11 +1,13 @@
 package com.chatapp.user.controller;
 
+import com.chatapp.common.network.Protocol;
+import java.util.ArrayList;
+import java.util.List;
 import java.io.IOException;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
-import com.chatapp.user.auth.AuthGateway;
 import com.chatapp.user.auth.AuthFailure;
 import com.chatapp.user.auth.AuthResult;
 import com.chatapp.user.auth.ChatClientAuthGateway;
@@ -32,11 +34,14 @@ public class MainLayoutController {
 
     private final UserSession session = UserSession.instance();
 
-    private AuthGateway gateway;
+    private ChatClientAuthGateway gateway;
     private Consumer<Optional<AuthResult>> sessionListener;
     private UserRoute currentRoute;
     private boolean groupMode;
     private boolean loggingOut;
+    private ChatController chat;
+    private boolean detached;
+    private final List<AutoCloseable> subscriptions = new ArrayList<>();
 
     @FXML
     private void initialize() {
@@ -48,6 +53,34 @@ public class MainLayoutController {
             }
         };
         session.addListener(sessionListener);
+        contentHost.sceneProperty().addListener((prop, oldScene, scene) -> {
+            if (scene != null) scene.windowProperty().addListener((window, old, next) -> {
+                if (old != null && next == null) detach();
+            });
+        });
+        var transport = session.transport();
+        if (transport != null) {
+            subscriptions.add(transport.observe(state -> Platform.runLater(() -> {
+                if (detached || loggingOut || session.transport() != transport) return;
+                statusLabel.setText(state.message());
+                switch (state) {
+                    case ONLINE -> refreshFriends();
+                    case RECONNECTING -> { }
+                    default -> {
+                        Stage stage = (Stage) statusLabel.getScene().getWindow();
+                        session.clear();
+                        Label notice = (Label) stage.getScene().lookup("#errorLabel");
+                        notice.setText(state.message());
+                        notice.setVisible(true);
+                        notice.setManaged(true);
+                    }
+                }
+            })));
+            subscriptions.add(transport.onEvent(event -> {
+                if ("PRESENCE_CHANGED".equals(event.path("event").asText()))
+                    Platform.runLater(this::refreshFriends);
+            }));
+        }
         showRoute(groupMode ? UserRoute.GROUPS : UserRoute.CHAT);
     }
 
@@ -91,7 +124,7 @@ public class MainLayoutController {
 
         CompletableFuture<Void> logout = token.isBlank()
             ? CompletableFuture.completedFuture(null)
-            : gateway.logout(token);
+            : gateway.logout(token, session.transport());
 
         logout.whenComplete((ignored, error) -> Platform.runLater(() -> {
             loggingOut = false;
@@ -112,8 +145,12 @@ public class MainLayoutController {
         try {
             FXMLLoader loader = UserNavigator.createLoader(route.getFxmlPath());
             Parent page = loader.load();
+            if (chat != null) chat.close();
+            chat = loader.getController() instanceof ChatController controller ? controller : null;
+            if (chat != null) chat.navigateWithinShell(this::showRoute);
             contentHost.getChildren().setAll(page);
             currentRoute = route;
+            refreshFriends();
             statusLabel.setText("");
         } catch (IOException exception) {
             statusLabel.setText("Không thể mở màn hình: " + exception.getMessage());
@@ -121,11 +158,34 @@ public class MainLayoutController {
     }
 
     private void detach() {
+        if (detached) return;
+        detached = true;
+        for (var subscription : subscriptions) {
+            try { subscription.close(); } catch (Exception ignored) { /* Listener removal only. */ }
+        }
+        subscriptions.clear();
+        if (chat != null) chat.close();
         if (sessionListener != null) {
             session.removeListener(sessionListener);
             sessionListener = null;
         }
         gateway.close();
+    }
+
+    private long presenceRequest;
+    private void refreshFriends() {
+        if (detached || currentRoute != UserRoute.FRIENDS || session.transport() == null) return;
+        long version = ++presenceRequest;
+        session.transport().request("PRESENCE_LIST", Protocol.object())
+            .whenCompleteAsync((reply, error) -> {
+                if (detached || currentRoute != UserRoute.FRIENDS || version != presenceRequest) return;
+                Label list = (Label) contentHost.lookup("#onlineFriends");
+                if (list == null) return;
+                if (error != null) { list.setText("Không thể tải trạng thái bạn bè."); return; }
+                var names = new ArrayList<String>();
+                reply.at("/result/onlineFriends").forEach(friend -> names.add(friend.path("username").asText()));
+                list.setText(names.isEmpty() ? "Chưa có bạn bè online." : "Đang online: " + String.join(", ", names));
+            }, Platform::runLater);
     }
 
     private void showLogin() {

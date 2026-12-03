@@ -15,6 +15,15 @@ final class ClientHandler implements MessageRouter.Events {
     }
 
     void run() throws IOException {
+        try { readRequests(); }
+        finally { router.disconnected(this); }
+    }
+
+    @Override public void disconnect() {
+        try { socket.close(); } catch (IOException ignored) {}
+    }
+
+    private void readRequests() throws IOException {
         var input = new BufferedInputStream(socket.getInputStream());
         while (true) {
             ObjectNode request;

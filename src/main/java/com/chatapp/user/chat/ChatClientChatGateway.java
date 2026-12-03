@@ -1,5 +1,7 @@
 package com.chatapp.user.chat;
 
+import com.chatapp.common.network.HeartbeatTask;
+import com.chatapp.user.session.UserSession;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
@@ -51,9 +53,13 @@ public final class ChatClientChatGateway implements ChatGateway {
     private ChatClient connection;
     private AutoCloseable subscription;
     private boolean eventBridgeRequested;
+    private boolean useSession;
+    private HeartbeatTask transport;
 
     public ChatClientChatGateway() {
         this(readHost(), readPort(), DEFAULT_TIMEOUT);
+        useSession = true;
+        transport = UserSession.instance().transport();
     }
 
     public ChatClientChatGateway(String host, int port, Duration timeout) {
@@ -132,6 +138,15 @@ public final class ChatClientChatGateway implements ChatGateway {
                 return;
             }
             eventBridgeRequested = true;
+            if (useSession) {
+                if (transport != null) subscription = transport.onEvent(event -> {
+                    if (MESSAGE_EVENT.equals(event.path("event").asText())) {
+                        var message = parseMessage(event.path("payload"), 0L);
+                        listeners.forEach(listener -> listener.accept(message));
+                    }
+                });
+                return;
+            }
         }
         IO_EXECUTOR.execute(() -> {
             try {
@@ -167,9 +182,15 @@ public final class ChatClientChatGateway implements ChatGateway {
                 new IllegalStateException("Kết nối chat đã được đóng.")
             );
         }
-        return CompletableFuture.supplyAsync(this::connection, IO_EXECUTOR)
-            .thenCompose(client -> client.request(type, payload, timeout))
-            .handle((response, failure) -> {
+        CompletableFuture<ObjectNode> responseFuture;
+        if (useSession) {
+            if (transport == null) return CompletableFuture.failedFuture(new IllegalStateException("Chưa đăng nhập."));
+            responseFuture = transport.request(type, payload);
+        } else {
+            responseFuture = CompletableFuture.supplyAsync(this::connection, IO_EXECUTOR)
+                .thenCompose(client -> client.request(type, payload, timeout));
+        }
+        return responseFuture.handle((response, failure) -> {
                 if (failure == null) {
                     return response;
                 }

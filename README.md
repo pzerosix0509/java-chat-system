@@ -104,12 +104,16 @@ dùng `demo_admin` trong Admin UI và `demo_an` trong User UI. Mật khẩu demo
 `email`, `role` và `sessionToken`. `AUTH_LOGOUT` nhận `sessionToken` và kết thúc
 phiên tương ứng. Phiên có thời hạn 12 giờ từ lúc cấp, được xác minh từ DB và
 vẫn áp dụng cùng hạn sau khi khởi động lại server. Các handler cần danh tính
-gọi `AccountAuthService.requireUserId(token)`. DB chỉ giữ giá trị băm rút gọn
+gọi `router.authenticatedUserId(peer)` trên socket đã xác thực. DB chỉ giữ giá trị băm rút gọn
 của token trong `user_sessions.session_id`.
 
 Đối chiếu `login_history.login_status` và `user_sessions.ended_at` trước và sau
 logout. Bộ `AccountAuthIT` chạy qua socket và PostgreSQL với profile `postgres-it`
 của CI, bao gồm tài khoản trùng, sai role, tài khoản bị khóa/xóa và phiên hết hạn.
+
+CORE-03 giới hạn một phiên trên mỗi tài khoản. Đăng nhập thành công trên thiết bị mới
+thu hồi phiên cũ. Với database từ phiên bản trước, áp dụng migration 003 trước khi
+chạy server mới. [Hướng dẫn nâng cấp và kiểm tra bằng hai client](docs/testing/core-03.md).
 
 ---
 

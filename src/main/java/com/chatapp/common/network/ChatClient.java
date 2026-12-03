@@ -11,6 +11,9 @@ import java.util.function.Consumer;
 /** Persistent connection. Connect on a worker thread; requests return immediately. */
 public final class ChatClient implements AutoCloseable {
     private final Socket socket = new Socket();
+    private final CompletableFuture<Void> disconnected = new CompletableFuture<>();
+
+    public void onDisconnect(Runnable listener) { disconnected.thenRun(listener); }
     private final ConcurrentMap<String, CompletableFuture<ObjectNode>> pending = new ConcurrentHashMap<>();
     private final CopyOnWriteArrayList<Consumer<ObjectNode>> listeners = new CopyOnWriteArrayList<>();
     private final ExecutorService writer = Executors.newSingleThreadExecutor(Thread.ofVirtual().factory());
@@ -103,8 +106,10 @@ public final class ChatClient implements AutoCloseable {
 
     private void disconnect(IOException cause) {
         synchronized (this) {
+            if (socket.isClosed()) return;
             try { socket.close(); } catch (IOException ignored) { }
             writer.shutdownNow();
+            callbacks.execute(() -> disconnected.complete(null));
             callbacks.shutdown();
             listeners.clear();
         }

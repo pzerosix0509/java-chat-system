@@ -54,6 +54,7 @@ public final class ChatServer implements AutoCloseable {
             for (Socket client : clients) {
                 try { client.close(); } catch (IOException ex) { LOG.debug("Closing client", ex); }
             }
+            router.close();
         }
     }
 }

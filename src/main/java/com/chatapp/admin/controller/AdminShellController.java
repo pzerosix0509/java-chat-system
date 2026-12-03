@@ -29,6 +29,26 @@ public class AdminShellController {
 
     public void setAuthService(AdminAuthService authService) {
         this.authService = authService;
+        authService.transport().observe(state -> Platform.runLater(() -> {
+            if (loggingOut || contentHost.getScene() == null) return;
+            switch (state) {
+                case ONLINE -> {
+                    if ("Đang kết nối lại…".equals(pageTitleLabel.getText())) pageTitleLabel.setText("Đã kết nối.");
+                }
+                case RECONNECTING -> pageTitleLabel.setText("Đang kết nối lại…");
+                default -> {
+                    Stage stage = (Stage) contentHost.getScene().getWindow();
+                    if (stage == null) return;
+                    try {
+                        AdminNavigator.showLogin(stage);
+                        var label = (Label) stage.getScene().lookup("#errorLabel");
+                        label.setText(state.message());
+                        label.setVisible(true);
+                        label.setManaged(true);
+                    } catch (IOException failure) { stage.close(); }
+                }
+            }
+        }));
     }
 
     @FXML

@@ -1,5 +1,6 @@
 package com.chatapp.user.auth;
 
+import com.chatapp.common.network.HeartbeatTask;
 import java.time.Duration;
 import java.io.IOException;
 import java.util.concurrent.CompletionException;
@@ -95,10 +96,23 @@ public final class ChatClientAuthGateway implements AuthGateway {
         return exchange(LOGOUT_TYPE, payload).thenApply(result -> null);
     }
 
+    public CompletableFuture<Void> logout(String token, HeartbeatTask session) {
+        if (session == null) return logout(token);
+        return session.request(LOGOUT_TYPE, Protocol.object().put("sessionToken", token))
+            .thenAccept(reply -> {}).exceptionallyCompose(failure -> logout(token));
+    }
+
     @Override
     public synchronized void close() {
         closed.set(true);
         if (connection != null) connection.close();
+    }
+
+    public synchronized HeartbeatTask takeConnection(String token) {
+        var client = java.util.Objects.requireNonNull(connection, "Login must complete before socket handoff");
+        connection = null;
+        return new HeartbeatTask(client, host, port, token, timeout,
+            ConfigLoader.load().server().heartbeatSeconds());
     }
 
     private CompletableFuture<AuthResult> exchange(String type, ObjectNode payload) {

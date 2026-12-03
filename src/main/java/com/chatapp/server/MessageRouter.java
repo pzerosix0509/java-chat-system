@@ -10,19 +10,43 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class MessageRouter {
     @FunctionalInterface public interface Events {
         void send(String topic, ObjectNode payload) throws IOException;
+        default void disconnect() {}
     }
     @FunctionalInterface public interface Handler {
         ObjectNode handle(ObjectNode payload, Events events) throws IOException;
     }
 
     private final Map<String, Handler> handlers = new ConcurrentHashMap<>();
+    private ServerSessionManager sessions;
+
+    void secure(ServerSessionManager manager) { sessions = manager; }
+
+    public long authenticatedUserId(Events peer) throws Protocol.Failure {
+        if (sessions == null) throw SessionCredential.invalid();
+        return sessions.authorize(peer, false);
+    }
+
+    void disconnected(Events peer) {
+        if (sessions != null) sessions.disconnected(peer);
+    }
+
+    void close() {
+        if (sessions != null) sessions.close();
+    }
 
     public MessageRouter() {
-        register("PING", (payload, events) -> Protocol.object().put("type", "PONG"));
-        register("ECHO", (payload, events) -> payload);
+        registerPublic("PING", (payload, events) -> Protocol.object().put("type", "PONG"));
+        registerPublic("ECHO", (payload, events) -> payload);
     }
 
     public void register(String type, Handler handler) {
+        registerPublic(type, (payload, peer) -> {
+            if (sessions != null) sessions.authorize(peer, type.startsWith("ADMIN_"));
+            return handler.handle(payload, peer);
+        });
+    }
+
+    void registerPublic(String type, Handler handler) {
         if (handlers.putIfAbsent(type, handler) != null)
             throw new IllegalArgumentException("Duplicate handler for " + type);
     }
