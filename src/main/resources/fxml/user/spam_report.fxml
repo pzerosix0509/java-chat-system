@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import java.net.URL?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.VBox?>
+<VBox xmlns:fx="http://javafx.com/fxml" spacing="14" styleClass="chat-root" prefWidth="800" prefHeight="700"><padding><Insets top="32" right="48" bottom="32" left="48"/></padding><Label text="Báo cáo spam" styleClass="auth-title"/><Label text="Báo cáo người dùng khi nội dung chat không phù hợp." wrapText="true"/><Label text="Người dùng"/><TextField fx:id="reportedUsernameField" promptText="Tên đăng nhập người bị báo cáo"/><Label text="Lý do"/><ComboBox fx:id="reasonComboBox" promptText="Chọn lý do"/><Label text="Nội dung chi tiết"/><TextArea fx:id="detailsArea" promptText="Mô tả vấn đề" prefRowCount="8" wrapText="true"/><HBox spacing="10"><Button text="Gửi báo cáo"/><Button text="Hủy"/></HBox><stylesheets><URL value="@../../css/common.css"/><URL value="@../../css/user.css"/></stylesheets></VBox>

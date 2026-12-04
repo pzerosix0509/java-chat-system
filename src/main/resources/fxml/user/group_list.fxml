@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
+<?import java.net.URL?>
+
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.layout.VBox?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.control.TableColumn?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.control.TextField?>
 
 <VBox xmlns:fx="http://javafx.com/fxml"
       alignment="CENTER" spacing="10"
@@ -12,7 +19,13 @@
     <padding><Insets top="40" bottom="40" left="40" right="40" /></padding>
     <children>
         <Label text="Nhóm chat" styleClass="auth-title" />
-        <Label text="Tạo/quản lý nhóm và thành viên thuộc GROUP-01 (#22)."
-               wrapText="true" maxWidth="520" />
+        <HBox spacing="10"><TextField fx:id="filterField" promptText="Lọc theo tên nhóm" HBox.hgrow="ALWAYS"/><Button text="Sắp xếp theo tên"/><Button text="Sắp xếp theo thời gian tạo"/><Button text="Tạo nhóm"/></HBox>
+        <TableView fx:id="groupsTable" VBox.vgrow="ALWAYS"><columns><TableColumn text="Tên nhóm" prefWidth="300"/><TableColumn text="Thời gian tạo" prefWidth="220"/><TableColumn text="Số thành viên" prefWidth="180"/><TableColumn text="Thao tác" prefWidth="360"/></columns><placeholder><Label text="Chưa có nhóm chat"/></placeholder></TableView>
+        <HBox spacing="10"><Button text="Mở chat"/><Button text="Xem thành viên"/><Button text="Xem admin"/><Button text="Cài đặt nhóm"/></HBox>
     </children>
+    <stylesheets>
+        <URL value="@../../css/common.css" />
+        <URL value="@../../css/user.css" />
+        <URL value="@../../css/chat.css" />
+    </stylesheets>
 </VBox>
