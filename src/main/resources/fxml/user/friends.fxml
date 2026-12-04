@@ -14,8 +14,10 @@
     <padding><Insets top="40" bottom="40" left="40" right="40" /></padding>
     <children>
         <Label text="Bạn bè" styleClass="auth-title" />
-        <Label fx:id="onlineFriends" text="Đang tải trạng thái bạn bè…"
-               wrapText="true" maxWidth="520" />
+        <Label fx:id="onlineFriends" text="Đang tải trạng thái bạn bè…" wrapText="true" maxWidth="520" />
+        <HBox spacing="10"><TextField fx:id="filterField" promptText="Lọc theo tên" HBox.hgrow="ALWAYS"/><Button text="Tìm người"/><Button text="Lời mời kết bạn"/></HBox>
+        <TableView fx:id="friendsTable" VBox.vgrow="ALWAYS"><columns><TableColumn text="Tên đăng nhập" prefWidth="200"/><TableColumn text="Họ tên" prefWidth="240"/><TableColumn text="Trạng thái" prefWidth="140"/><TableColumn text="Thao tác" prefWidth="360"/></columns><placeholder><Label text="Chưa có bạn bè"/></placeholder></TableView>
+        <HBox spacing="10"><Button text="Mở chat"/><Button text="Hủy kết bạn"/><Button text="Block và hủy kết bạn"/><Button text="Làm mới"/></HBox>
     </children>
     <stylesheets>
         <URL value="@../../css/common.css" />

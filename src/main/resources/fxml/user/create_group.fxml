@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import java.net.URL?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<VBox xmlns:fx="http://javafx.com/fxml" spacing="14" styleClass="chat-root" prefWidth="900" prefHeight="700"><padding><Insets top="32" right="48" bottom="32" left="48"/></padding><Label text="Tạo nhóm chat" styleClass="auth-title"/><Label text="Tên nhóm"/><TextField fx:id="groupNameField" promptText="Nhập tên nhóm"/><Label text="Thêm thành viên (tối thiểu 1 người dùng)"/><HBox spacing="10"><TextField fx:id="memberUsernameField" promptText="Tên đăng nhập" HBox.hgrow="ALWAYS"/><Button text="Thêm"/></HBox><ListView fx:id="selectedMembersList" prefHeight="240" VBox.vgrow="ALWAYS"><placeholder><Label text="Chưa có thành viên được chọn"/></placeholder></ListView><HBox spacing="10"><Button text="Tạo nhóm"/><Button text="Hủy"/></HBox><stylesheets><URL value="@../../css/common.css"/><URL value="@../../css/user.css"/></stylesheets></VBox>

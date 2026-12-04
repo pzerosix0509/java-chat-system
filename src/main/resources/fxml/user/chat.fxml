@@ -42,6 +42,8 @@
             <Button fx:id="viewProfileButton" focusTraversable="false" onAction="#openProfile" prefHeight="26" prefWidth="26" styleClass="chat-icon-button">
                 <graphic><FontIcon iconLiteral="fas-info-circle" iconSize="16" /></graphic>
             </Button>
+            <Button text="Tìm tin nhắn" />
+            <Button text="Báo cáo spam" />
         </HBox>
 
         <ListView fx:id="messageList" styleClass="chat-message-view" VBox.vgrow="ALWAYS" />
@@ -53,6 +55,7 @@
                 <graphic><FontIcon iconLiteral="fas-paper-plane" iconSize="14" /></graphic>
             </Button>
         </HBox>
+        <HBox spacing="8" styleClass="chat-input-bar"><Button text="Xóa tin đã chọn"/><Button text="Xóa toàn bộ lịch sử"/><Button text="Trợ lý AI"/></HBox>
     </VBox>
 
     <!-- RIGHT: minimal profile shortcuts -->

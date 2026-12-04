@@ -105,6 +105,46 @@ public class MainLayoutController {
     }
 
     @FXML
+    private void handleSearchUsers() {
+        showRoute(UserRoute.SEARCH_USERS);
+    }
+
+    @FXML
+    private void handleFriendRequests() {
+        showRoute(UserRoute.FRIEND_REQUESTS);
+    }
+
+    @FXML
+    private void handleOnlineFriends() {
+        showRoute(UserRoute.ONLINE_FRIENDS);
+    }
+
+    @FXML
+    private void handleTools() {
+        showRoute(UserRoute.CHAT_SEARCH);
+    }
+
+    @FXML
+    private void handleLlmAssist() {
+        showRoute(UserRoute.LLM_ASSIST);
+    }
+
+    @FXML
+    private void handleCreateGroup() {
+        showRoute(UserRoute.CREATE_GROUP);
+    }
+
+    @FXML
+    private void handleGroupSettings() {
+        showRoute(UserRoute.GROUP_SETTINGS);
+    }
+
+    @FXML
+    private void handleSpamReport() {
+        showRoute(UserRoute.SPAM_REPORT);
+    }
+
+    @FXML
     private void handleProfile() {
         showRoute(UserRoute.PROFILE);
     }

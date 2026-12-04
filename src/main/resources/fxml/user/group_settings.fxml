@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import java.net.URL?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<VBox xmlns:fx="http://javafx.com/fxml" spacing="14" styleClass="chat-root" prefWidth="1100" prefHeight="800"><padding><Insets top="32" right="48" bottom="32" left="48"/></padding><Label text="Cài đặt nhóm chat" styleClass="auth-title"/><Label text="Tên nhóm"/><TextField fx:id="groupNameField" promptText="Tên nhóm"/><Label text="Thành viên"/><TableView fx:id="membersTable" VBox.vgrow="ALWAYS"><columns><TableColumn text="Tên đăng nhập" prefWidth="220"/><TableColumn text="Họ tên" prefWidth="260"/><TableColumn text="Vai trò" prefWidth="160"/><TableColumn text="Trạng thái" prefWidth="160"/></columns><placeholder><Label text="Chưa có thành viên"/></placeholder></TableView><HBox spacing="10"><TextField fx:id="newMemberField" promptText="Tên đăng nhập thành viên mới" HBox.hgrow="ALWAYS"/><Button text="Thêm thành viên"/><Button text="Gán admin"/><Button text="Xóa thành viên"/></HBox><CheckBox fx:id="encryptedGroupCheckBox" text="Mã hóa nhóm chat"/><HBox spacing="10"><Button text="Lưu thay đổi"/><Button text="Rời nhóm"/></HBox><stylesheets><URL value="@../../css/common.css"/><URL value="@../../css/user.css"/></stylesheets></VBox>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import java.net.URL?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<VBox xmlns:fx="http://javafx.com/fxml" spacing="16" styleClass="chat-root" prefWidth="1440" prefHeight="1024">
+    <padding><Insets top="32" right="48" bottom="32" left="48"/></padding>
+    <Label text="Tìm người dùng" styleClass="auth-title"/>
+    <Label text="Tìm theo tên đăng nhập hoặc họ tên. Người đã block bạn sẽ không xuất hiện." wrapText="true"/>
+    <HBox spacing="10"><TextField fx:id="searchField" promptText="Tên đăng nhập hoặc họ tên" HBox.hgrow="ALWAYS"/><Button text="Tìm kiếm"/><Button text="Xóa bộ lọc"/></HBox>
+    <TableView fx:id="usersTable" VBox.vgrow="ALWAYS"><columns><TableColumn text="Tên đăng nhập" prefWidth="180"/><TableColumn text="Họ tên" prefWidth="220"/><TableColumn text="Trạng thái" prefWidth="130"/><TableColumn text="Thao tác" prefWidth="360"/></columns><placeholder><Label text="Chưa có kết quả tìm kiếm"/></placeholder></TableView>
+    <HBox spacing="10"><Button text="Gửi yêu cầu kết bạn"/><Button text="Mở chat"/><Button text="Tạo nhóm với người này"/><Button text="Block"/></HBox>
+    <stylesheets><URL value="@../../css/common.css"/><URL value="@../../css/user.css"/><URL value="@../../css/chat.css"/></stylesheets>
+</VBox>
