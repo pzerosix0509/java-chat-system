@@ -16,6 +16,7 @@ public final class UserSession {
     private final List<Consumer<Optional<AuthResult>>> listeners = new CopyOnWriteArrayList<>();
     private volatile AuthResult current;
     private volatile HeartbeatTask transport;
+    private String loginNotice;
 
     public HeartbeatTask transport() { return transport; }
 
@@ -38,9 +39,20 @@ public final class UserSession {
     }
 
     public void clear() {
+        clearWithLoginNotice(null);
+    }
+
+    public void clearWithLoginNotice(String notice) {
         attach(null);
         current = null;
+        loginNotice = notice;
         publish();
+    }
+
+    public Optional<String> takeLoginNotice() {
+        var notice = Optional.ofNullable(loginNotice);
+        loginNotice = null;
+        return notice;
     }
 
     public void addListener(Consumer<Optional<AuthResult>> listener) {

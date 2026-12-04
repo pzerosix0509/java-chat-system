@@ -71,6 +71,8 @@ psql -h localhost -U chat_app -d chat_app_db -f script/migrations/002_update_aut
 
 DB mới từ schema hiện tại đã có các thay đổi này. CREATE TABLE IF NOT EXISTS
 giữ nguyên bảng đang tồn tại, do đó chạy lại `02` không thay thế quy trình migration.
+DB đã có schema trước AUTH-02 cần chạy `script/migrations/004_password_reset_request_id.sql` trước khi bật luồng Quên mật khẩu. Migration giữ nguyên các dòng cũ và bổ sung định danh công khai cho các OTP phát hành sau nâng cấp. Cài DB trống qua `script/install.sql` đã bao gồm cột này.
+
 Migration `002` kiểm tra sai loại hội thoại, phiên bản khóa và dữ liệu tin nhắn.
 Nếu gặp vi phạm, transaction rollback và thông báo để chủ dữ liệu xử lý.
 Mỗi migration có thể chạy lại; bộ test kiểm tra dữ liệu được bảo toàn.

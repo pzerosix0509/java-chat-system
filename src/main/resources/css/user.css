@@ -169,3 +169,153 @@
     -fx-border-color: transparent;
     -fx-cursor: hand;
 }
+
+.profile-scroll,
+.profile-scroll > .viewport {
+    -fx-background-color: -surface;
+}
+
+.profile-scroll > .scroll-bar:vertical {
+    -fx-background-color: transparent;
+}
+
+.profile-scroll > .scroll-bar:vertical > .thumb {
+    -fx-background-color: #D8D3D0;
+    -fx-background-insets: 2px 3px;
+    -fx-background-radius: 6px;
+}
+
+.profile-edit-form .profile-edit-input {
+    -fx-min-height: 36px;
+    -fx-pref-height: 36px;
+    -fx-background-color: -surface;
+    -fx-background-radius: 8px;
+    -fx-border-color: -muted-border;
+    -fx-border-radius: 8px;
+    -fx-font-size: 14px;
+    -fx-text-fill: -text-primary;
+}
+
+.profile-edit-form .profile-edit-input:focused,
+.profile-edit-form .profile-edit-date:contains-focus {
+    -fx-border-color: -brand-orange;
+}
+
+.profile-edit-form .profile-edit-date > .text-field {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0 10px;
+}
+
+.profile-edit-form .profile-edit-date > .arrow-button {
+    -fx-background-color: -brand-orange-soft;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0 7px 7px 0;
+    -fx-padding: 0 12px;
+    -fx-cursor: hand;
+}
+
+.profile-edit-form .profile-edit-date > .arrow-button:hover {
+    -fx-background-color: #FFE2CC;
+}
+
+.profile-edit-form .profile-edit-date > .arrow-button > .arrow {
+    -fx-background-color: #B54D00;
+    -fx-background-insets: 0;
+    -fx-padding: 7px;
+}
+
+.profile-edit-form .profile-edit-action {
+    -fx-min-width: 88px;
+    -fx-min-height: 36px;
+    -fx-background-radius: 8px;
+    -fx-border-radius: 8px;
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-padding: 0 16px;
+    -fx-cursor: hand;
+}
+
+.profile-edit-form .profile-save-action {
+    -fx-background-color: -brand-orange;
+    -fx-text-fill: -text-on-primary;
+}
+
+.profile-edit-form .profile-save-action:hover {
+    -fx-background-color: -brand-orange-dark;
+}
+
+.profile-edit-form .profile-save-action:pressed {
+    -fx-background-color: derive(-brand-orange-dark, -8%);
+}
+
+.profile-edit-form .profile-cancel-action {
+    -fx-background-color: #B42318;
+    -fx-text-fill: white;
+}
+
+.profile-edit-form .profile-cancel-action:hover {
+    -fx-background-color: #971C13;
+}
+
+.profile-edit-form .profile-edit-action:focused {
+    -fx-border-color: -text-primary;
+}
+
+.reset-card {
+    -fx-padding: 26px;
+    -fx-background-color: white;
+    -fx-background-radius: 16px;
+    -fx-border-color: #eeeeee;
+    -fx-border-radius: 16px;
+}
+
+.reset-card .reset-secondary {
+    -fx-background-color: #fff4ea;
+    -fx-text-fill: #8f4300;
+    -fx-background-radius: 8px;
+    -fx-border-radius: 8px;
+    -fx-border-color: #ffdab8;
+}
+
+.reset-card .reset-secondary:hover {
+    -fx-background-color: #ffe9d5;
+}
+
+.reset-card .reset-code {
+    -fx-font-family: "Monospaced";
+    -fx-font-size: 25px;
+    -fx-alignment: center;
+}
+
+.password-change-card {
+    -fx-padding: 24px;
+    -fx-border-color: -border;
+    -fx-border-radius: 16px;
+}
+
+.password-change-title {
+    -fx-font-size: 22px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -text-primary;
+}
+
+.password-change-hint,
+.password-change-status {
+    -fx-text-fill: -text-muted;
+}
+
+.password-change-status:error {
+    -fx-text-fill: #B42318;
+}
+
+.password-change-progress {
+    -fx-progress-color: -brand-orange;
+}
+
+.auth-login-notice {
+    -fx-background-color: #E9F7EF;
+    -fx-background-radius: 8px;
+    -fx-text-fill: #166534;
+    -fx-padding: 8px 10px;
+}

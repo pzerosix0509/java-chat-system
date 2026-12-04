@@ -1,8 +1,15 @@
 package com.chatapp.server;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.UUID;
+import java.time.LocalDate;
+import java.util.Optional;
+import com.chatapp.common.dto.UserProfile;
+import com.chatapp.common.dto.ProfileUpdate;
+import java.sql.Types;
 
 final class AccountRepository {
     record Account(long id, String username, String name, String email, String encoded, String status, boolean hasRole) {}
@@ -68,6 +75,16 @@ final class AccountRepository {
 
     static void startSession(Connection db, long userId, UUID key, String role) throws SQLException {
         // The caller owns the users row lock until both updates and the audit entry commit.
+        endSessions(db, userId);
+        try (var insert = db.prepareStatement("INSERT INTO user_sessions(user_id, session_id, login_role) VALUES (?, ?, ?)")) {
+            insert.setLong(1, userId);
+            insert.setObject(2, key);
+            insert.setString(3, role);
+            insert.executeUpdate();
+        }
+    }
+
+    static void endSessions(Connection db, long userId) throws SQLException {
         try (var end = db.prepareStatement("""
                 UPDATE user_sessions SET ended_at = GREATEST(started_at, clock_timestamp())
                 WHERE user_id = ? AND ended_at IS NULL
@@ -75,11 +92,43 @@ final class AccountRepository {
             end.setLong(1, userId);
             end.executeUpdate();
         }
-        try (var insert = db.prepareStatement("INSERT INTO user_sessions(user_id, session_id, login_role) VALUES (?, ?, ?)")) {
-            insert.setLong(1, userId);
-            insert.setObject(2, key);
-            insert.setString(3, role);
-            insert.executeUpdate();
+    }
+
+    static String lockPasswordHash(Connection db, long userId) throws SQLException {
+        try (var query = db.prepareStatement("""
+                SELECT password_hash FROM users WHERE user_id = ? AND status = 'ACTIVE' FOR UPDATE
+                """)) {
+            query.setLong(1, userId);
+            try (var rows = query.executeQuery()) {
+                return rows.next() ? rows.getString(1) : null;
+            }
+        }
+    }
+
+    static boolean isLiveSession(Connection db, long userId, UUID key) throws SQLException {
+        try (var query = db.prepareStatement("""
+                SELECT 1 FROM user_sessions s
+                WHERE s.user_id = ? AND s.session_id = ? AND s.ended_at IS NULL
+                  AND s.started_at > statement_timestamp() - INTERVAL '12 hours'
+                  AND EXISTS (
+                      SELECT 1 FROM user_roles ur JOIN roles r USING (role_id)
+                      WHERE ur.user_id = s.user_id AND r.role_code = s.login_role
+                  )
+                FOR UPDATE OF s
+                """)) {
+            query.setLong(1, userId);
+            query.setObject(2, key);
+            try (var rows = query.executeQuery()) {
+                return rows.next();
+            }
+        }
+    }
+
+    static void updatePasswordHash(Connection db, long userId, String hash) throws SQLException {
+        try (var update = db.prepareStatement("UPDATE users SET password_hash = ? WHERE user_id = ?")) {
+            update.setString(1, hash);
+            update.setLong(2, userId);
+            if (update.executeUpdate() != 1) throw new SQLException("Account password update missed its row");
         }
     }
 
@@ -102,6 +151,115 @@ final class AccountRepository {
             try (var rows = query.executeQuery()) {
                 return rows.next() ? rows.getLong(1) : null;
             }
+        }
+    }
+
+    static boolean hasUserRole(Connection db, long userId) throws SQLException {
+        String sql = """
+        SELECT 1
+        FROM user_roles ur
+        JOIN roles r ON ur.role_id = r.role_id
+        WHERE ur.user_id = ?
+        AND r.role_code = 'USER'
+        """;
+
+        try (PreparedStatement statement = db.prepareStatement(sql)) {
+            statement.setLong(1, userId);
+            try(ResultSet rows = statement.executeQuery()) {
+                return rows.next();
+            }
+        }
+    }
+
+    static Optional<UserProfile> findProfileByUserId(Connection db, long userId) throws SQLException {
+        String sql = """
+        SELECT username, full_name, address, birth_date, gender, email
+        FROM users
+        WHERE user_id = ?
+        """;
+
+
+
+        try (PreparedStatement statement = db.prepareStatement(sql)) {
+            statement.setLong(1, userId);
+
+            try(ResultSet rows = statement.executeQuery()) {
+                if (!rows.next()) {
+                    return Optional.empty();
+                }
+
+                UserProfile profile = new UserProfile(
+                    rows.getString("username"),
+                    rows.getString("full_name"),
+                    rows.getString("address"),
+                    rows.getObject("birth_date", LocalDate.class),
+                    rows.getString("gender"),
+                    rows.getString("email")
+                );
+
+                return Optional.of(profile);
+
+            }
+        }
+
+    }
+
+    static Optional<UserProfile> updateProfile (Connection db, long userId, ProfileUpdate update) throws SQLException{
+        String selectEmailSql = """
+        SELECT email
+        FROM users
+        WHERE user_id = ? AND status = 'ACTIVE'
+        FOR UPDATE
+        """;
+
+        String oldEmail;
+        try (PreparedStatement statement = db.prepareStatement(selectEmailSql)) {
+            statement.setLong(1, userId);
+
+            try (ResultSet rows = statement.executeQuery()) {
+                if(!rows.next()) {
+                    return Optional.empty();
+                }
+
+                oldEmail = rows.getString("email");
+            }
+        }
+
+        String updateSql = """
+        UPDATE users
+        SET full_name = ?, address = ?, birth_date = ?, gender = ?, email = ?
+        WHERE user_id = ?
+        """;
+
+        try (PreparedStatement statement = db.prepareStatement(updateSql)) {
+            statement.setString(1, update.fullName());
+            statement.setString(2, update.address());
+            statement.setObject(3, update.birthDate());
+            statement.setString(4, update.gender());
+            statement.setString(5, update.email());
+            statement.setLong(6, userId);
+            statement.executeUpdate();
+        }
+
+        if (!oldEmail.equals(update.email())) {
+        invalidatePendingResetTokens(db, userId);
+        }
+
+        return findProfileByUserId(db, userId);
+    }
+
+    static void invalidatePendingResetTokens(Connection db, long userId) throws SQLException {
+        String sql = """
+                UPDATE password_reset_tokens
+                SET used_at = statement_timestamp()
+                WHERE user_id = ?
+                AND used_at IS NULL
+                AND expires_at > statement_timestamp()
+                """;
+
+        try (PreparedStatement statement = db.prepareStatement(sql)) {
+            statement.setLong(1, userId);
+            statement.executeUpdate();
         }
     }
 

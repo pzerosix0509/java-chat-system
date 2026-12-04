@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -122,6 +123,18 @@ final class ServerSessionManager implements AutoCloseable {
             disconnected(binding.peer);
             if (binding.peer != requester) retire(binding.peer, "SESSION_REVOKED");
         }
+    }
+
+    synchronized UUID boundSessionKey(long userId, Events peer) throws Protocol.Failure {
+        var binding = sockets.get(peer);
+        if (binding == null || binding.user != userId) throw SessionCredential.invalid();
+        return SessionCredential.key(binding.token);
+    }
+
+    synchronized void passwordChanged(long userId, Events peer) {
+        var binding = sockets.get(peer);
+        // Leave the socket open long enough for the router to return the successful response.
+        if (binding != null && binding.user == userId) disconnected(peer);
     }
 
     synchronized void disconnected(Events peer) {

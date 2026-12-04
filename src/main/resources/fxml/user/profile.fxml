@@ -3,11 +3,15 @@
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
 <?import org.kordamp.ikonli.javafx.FontIcon?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.DatePicker?>
+<?import javafx.scene.control.TextField?>
 
 <VBox alignment="TOP_LEFT" maxHeight="Infinity" maxWidth="Infinity" prefHeight="1024" prefWidth="1440" styleClass="profile-root" xmlns:fx="http://javafx.com/fxml/1" xmlns="http://javafx.com/javafx/26" fx:controller="com.chatapp.user.controller.ProfileController">
 
@@ -18,22 +22,24 @@
         </Button>
     </HBox>
 
-    <VBox alignment="TOP_CENTER" spacing="0" VBox.vgrow="ALWAYS">
-        <padding><Insets bottom="40" left="20" right="20" top="100" /></padding>
+    <ScrollPane fx:id="profileScrollPane" fitToWidth="true" fitToHeight="true"
+                hbarPolicy="NEVER" styleClass="profile-scroll" VBox.vgrow="ALWAYS">
+    <VBox alignment="TOP_CENTER" spacing="0">
+        <padding><Insets bottom="32" left="20" right="20" top="48" /></padding>
 
         <StackPane fx:id="profileAvatar" prefHeight="113" prefWidth="113" />
 
         <VBox alignment="CENTER" fillWidth="false" spacing="2">
             <VBox.margin><Insets top="16" /></VBox.margin>
 
-            <Label styleClass="profile-name" text="Truong Duy Phu" textAlignment="CENTER" />
-            <Label styleClass="profile-handle" text="@@tdp2006" textAlignment="CENTER" />
+            <Label fx:id="displayNameLabel" styleClass="profile-name" textAlignment="CENTER" />
+            <Label fx:id="handleLabel" styleClass="profile-handle" textAlignment="CENTER" />
          <VBox alignment="CENTER" fillWidth="false" spacing="2">
             <children>
                <HBox alignment="TOP_RIGHT" fillHeight="false" prefHeight="26.0" prefWidth="239.0">
                   <children>
             
-                                 <Button fx:id="editButton" focusTraversable="false" prefHeight="24" prefWidth="24" styleClass="profile-edit-button">
+                                 <Button fx:id="editButton" onAction="#handleEdit" focusTraversable="false" prefHeight="24" prefWidth="24" styleClass="profile-edit-button">
                             <graphic>
                            <FontIcon iconLiteral="fas-edit" iconSize="12" />
                         </graphic>
@@ -49,32 +55,72 @@
 
             <Label styleClass="profile-section-title" text="Profile’s information" />
 
-            <VBox spacing="8" styleClass="profile-card">
+            <Label fx:id="profileStatusLabel" wrapText="true" />
+
+            <VBox fx:id="profileReadCard" spacing="8" styleClass="profile-card">
                 <padding><Insets bottom="16" left="16" right="16" top="16" /></padding>
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
                     <Label prefWidth="88" styleClass="profile-label" text="Email:" />
-                    <Label styleClass="profile-value" text="truongduyphu28@gmail.com" HBox.hgrow="ALWAYS" />
+                    <Label fx:id="emailLabel" styleClass="profile-value" HBox.hgrow="ALWAYS" />
                 </HBox>
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
                     <Label prefWidth="88" styleClass="profile-label" text="Username:" />
-                    <Label styleClass="profile-value" text="tdp2006" HBox.hgrow="ALWAYS" />
+                    <Label fx:id="usernameLabel" styleClass="profile-value" HBox.hgrow="ALWAYS" />
                 </HBox>
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
                     <Label prefWidth="88" styleClass="profile-label" text="Fullname:" />
-                    <Label styleClass="profile-value" text="Truong Duy Phu" HBox.hgrow="ALWAYS" />
+                    <Label fx:id="fullNameLabel" styleClass="profile-value" HBox.hgrow="ALWAYS" />
+                </HBox>
+
+                <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
+                    <Label prefWidth="88" styleClass="profile-label" text="Ngày sinh:" />
+                    <Label fx:id="birthDateLabel" styleClass="profile-value" HBox.hgrow="ALWAYS" />
                 </HBox>
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
                     <Label prefWidth="88" styleClass="profile-label" text="Address:" />
-                    <Label styleClass="profile-value" text="248 Dong Hoa, Phuong An Dong, tp HCM" wrapText="true" HBox.hgrow="ALWAYS" />
+                    <Label fx:id="addressLabel" styleClass="profile-value" wrapText="true" HBox.hgrow="ALWAYS" />
                 </HBox>
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
                     <Label prefWidth="88" styleClass="profile-label" text="Gender:" />
-                    <Label styleClass="profile-value" text="Unknown" HBox.hgrow="ALWAYS" />
+                    <Label fx:id="genderLabel" styleClass="profile-value" HBox.hgrow="ALWAYS" />
+                </HBox>
+            </VBox>
+
+            <VBox fx:id="profileEditForm"
+                spacing="8"
+                styleClass="profile-card,profile-edit-form"
+                visible="false"
+                managed="false">
+                <padding>
+                    <Insets bottom="16" left="16" right="16" top="16" />
+                </padding>
+
+                <Label text="Họ tên" styleClass="profile-label" />
+                <TextField fx:id="fullNameInput" styleClass="profile-edit-input" />
+
+                <Label text="Địa chỉ" styleClass="profile-label"/>
+                <TextField fx:id="addressInput" styleClass="profile-edit-input" />
+
+                <Label text="Ngày sinh" styleClass="profile-label"/>
+                <DatePicker fx:id="birthDateInput" promptText="YYYY-MM-DD"
+                            maxWidth="Infinity" styleClass="profile-edit-input,profile-edit-date" />
+
+                <Label text="Giới tính" styleClass="profile-label"/>
+                <ComboBox fx:id="genderInput" maxWidth="Infinity" styleClass="profile-edit-input" />
+
+                <Label text="Email" styleClass="profile-label"/>
+                <TextField fx:id="emailInput" styleClass="profile-edit-input" />
+
+                <HBox spacing="10" alignment="CENTER_RIGHT">
+                    <Button text="Hủy" onAction="#handleCancelEdit"
+                            styleClass="profile-edit-action,profile-cancel-action" />
+                    <Button fx:id="saveButton" text="Lưu" onAction="#handleSave"
+                            styleClass="profile-edit-action,profile-save-action" />
                 </HBox>
             </VBox>
 
@@ -93,4 +139,5 @@
 
         <Region VBox.vgrow="ALWAYS" />
     </VBox>
+    </ScrollPane>
 </VBox>

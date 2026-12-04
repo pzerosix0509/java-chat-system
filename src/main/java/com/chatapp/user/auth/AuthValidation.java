@@ -2,6 +2,9 @@ package com.chatapp.user.auth;
 
 import java.util.Optional;
 import java.util.regex.Pattern;
+import com.chatapp.common.dto.ProfileUpdate;
+import java.time.LocalDate;
+import java.util.Set;
 
 /** Pure validation shared by the login/register presenters and their tests. */
 public final class AuthValidation {
@@ -10,6 +13,10 @@ public final class AuthValidation {
     private static final Pattern EMAIL = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
 
     private AuthValidation() {
+    }
+
+    public static boolean validEmail(String email) {
+        return email != null && email.length() <= 254 && email.indexOf(0) < 0 && EMAIL.matcher(email).matches();
     }
 
     public static Optional<String> validateLogin(String identifier, String password) {
@@ -39,10 +46,30 @@ public final class AuthValidation {
         if (mail.length() > 254 || !EMAIL.matcher(mail).matches()) {
             return Optional.of("Email không hợp lệ.");
         }
+        var passwordProblem = validateNewPassword(password);
+        if (passwordProblem.isPresent()) return passwordProblem;
+        if (!password.equals(confirmPassword)) {
+            return Optional.of("Mật khẩu xác nhận không khớp.");
+        }
+        return Optional.empty();
+    }
+
+    public static Optional<String> validateNewPassword(String password) {
         if (password == null || password.length() < 8) {
             return Optional.of("Mật khẩu phải có ít nhất 8 ký tự.");
         }
-        if (!password.equals(confirmPassword)) {
+        return Optional.empty();
+    }
+
+    public static Optional<String> validatePasswordChange(
+            String currentPassword, String newPassword, String confirmation
+    ) {
+        if (currentPassword == null || currentPassword.isEmpty()) {
+            return Optional.of("Vui lòng nhập mật khẩu hiện tại.");
+        }
+        var problem = validateNewPassword(newPassword);
+        if (problem.isPresent()) return problem;
+        if (!newPassword.equals(confirmation)) {
             return Optional.of("Mật khẩu xác nhận không khớp.");
         }
         return Optional.empty();
@@ -54,5 +81,37 @@ public final class AuthValidation {
 
     private static boolean blank(String value) {
         return trim(value).isEmpty();
+    }
+
+    private static final Set<String> PROFILE_GENDERS = Set.of(
+        "MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY"
+    );
+
+    public static Optional<String> validateProfileUpdate(
+            ProfileUpdate update,
+            LocalDate today
+    ) {
+        if (update.fullName().length() < 2 || update.fullName().length() > 150) {
+            return Optional.of("Họ tên phải có từ 2 đến 150 ký tự.");
+        }
+
+        if (update.address() != null && update.address().length() > 255) {
+            return Optional.of("Địa chỉ không được vượt quá 255 ký tự.");
+        }
+
+        if (update.birthDate() != null && update.birthDate().isAfter(today)) {
+            return Optional.of("Ngày sinh không được nằm trong tương lai.");
+        }
+
+        if (update.gender() == null || !PROFILE_GENDERS.contains(update.gender())) {
+            return Optional.of("Vui lòng chọn giới tính hợp lệ.");
+        }
+
+        if (update.email().length() > 254
+                || !EMAIL.matcher(update.email()).matches()) {
+            return Optional.of("Email không hợp lệ.");
+        }
+
+        return Optional.empty();
     }
 }

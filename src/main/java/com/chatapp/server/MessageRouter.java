@@ -11,6 +11,7 @@ public final class MessageRouter {
     @FunctionalInterface public interface Events {
         void send(String topic, ObjectNode payload) throws IOException;
         default void disconnect() {}
+        default String remoteIp() { return "unknown"; }
     }
     @FunctionalInterface public interface Handler {
         ObjectNode handle(ObjectNode payload, Events events) throws IOException;

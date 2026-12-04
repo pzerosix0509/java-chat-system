@@ -19,6 +19,8 @@ final class ClientHandler implements MessageRouter.Events {
         finally { router.disconnected(this); }
     }
 
+    @Override public String remoteIp() { return socket.getInetAddress().getHostAddress(); }
+
     @Override public void disconnect() {
         try { socket.close(); } catch (IOException ignored) {}
     }

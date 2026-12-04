@@ -55,6 +55,9 @@
                            styleClass="auth-subtitle" />
                 </VBox>
 
+                <Label fx:id="loginNoticeLabel" wrapText="true" maxWidth="283"
+                       visible="false" managed="false" styleClass="auth-login-notice" />
+
                 <Label fx:id="errorLabel" text=""
                        wrapText="true" maxWidth="283"
                        visible="false" managed="false"

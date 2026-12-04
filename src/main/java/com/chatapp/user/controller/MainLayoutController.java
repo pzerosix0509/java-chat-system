@@ -152,6 +152,11 @@ public class MainLayoutController {
             currentRoute = route;
             refreshFriends();
             statusLabel.setText("");
+            if (loader.getController() instanceof ProfileController profileController) {
+                profileController.onShow(() -> showRoute(
+                        groupMode ? UserRoute.GROUPS : UserRoute.CHAT
+                ));
+            }
         } catch (IOException exception) {
             statusLabel.setText("Không thể mở màn hình: " + exception.getMessage());
         }
