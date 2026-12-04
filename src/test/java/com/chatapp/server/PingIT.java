@@ -5,6 +5,7 @@ import java.io.*;
 import java.net.*;
 import java.time.Duration;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -18,7 +19,13 @@ class PingIT {
             events.send("CHAT_MESSAGE", payload);
             return payload;
         });
-        var listener = new ServerSocket(0, 8, InetAddress.getLoopbackAddress());
+        var listenerCloses = new AtomicInteger();
+        var listener = new ServerSocket(0, 8, InetAddress.getLoopbackAddress()) {
+            @Override public void close() throws IOException {
+                listenerCloses.incrementAndGet();
+                super.close();
+            }
+        };
         String host = listener.getInetAddress().getHostAddress();
         int port = listener.getLocalPort();
         try (var server = new ChatServer(listener, router)) {
@@ -50,6 +57,7 @@ class PingIT {
             server.close();
             serving.get(5, TimeUnit.SECONDS);
         }
+        assertEquals(1, listenerCloses.get(), "Server teardown must run once across all close paths");
     }
 
     @Test
