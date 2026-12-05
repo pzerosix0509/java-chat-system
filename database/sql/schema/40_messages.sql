@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS messages (
     message_id BIGINT GENERATED ALWAYS AS IDENTITY,
     conversation_id BIGINT NOT NULL,
     sender_id BIGINT NOT NULL,
+    client_message_id VARCHAR(128),
     message_type VARCHAR(10) NOT NULL DEFAULT 'TEXT',
     body_text TEXT,
     ciphertext BYTEA,
@@ -33,6 +34,8 @@ CREATE TABLE IF NOT EXISTS messages (
     CONSTRAINT chk_message_edit_time CHECK (edited_at IS NULL OR edited_at >= created_at),
     CONSTRAINT chk_message_delete_time CHECK (deleted_at IS NULL OR deleted_at >= created_at)
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_sender_client ON messages(sender_id, client_message_id);
 
 CREATE INDEX IF NOT EXISTS idx_messages_conversation_time ON messages(conversation_id, created_at, message_id);
 CREATE INDEX IF NOT EXISTS idx_messages_sender_time ON messages(sender_id, created_at);

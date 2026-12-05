@@ -2,9 +2,7 @@ package com.chatapp.user.chat;
 
 import com.chatapp.common.network.HeartbeatTask;
 import com.chatapp.user.session.UserSession;
-import java.io.IOException;
 import java.net.SocketTimeoutException;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -12,15 +10,10 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Executor;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
-import com.chatapp.common.config.AppConfig;
-import com.chatapp.common.config.ConfigLoader;
-import com.chatapp.common.network.ChatClient;
 import com.chatapp.common.network.DomainRequest;
 import com.chatapp.common.network.Protocol;
 import com.chatapp.user.model.ChatMessageView;
@@ -31,8 +24,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * ChatGateway over the shared TCP/JSON protocol. All socket work happens on a
- * virtual thread; the JavaFX controller only sees futures and listener calls.
+ * ChatGateway over the shared TCP/JSON protocol. Uses the authenticated
+ * heartbeat transport; the JavaFX controller only sees futures and listener calls.
  */
 public final class ChatClientChatGateway implements ChatGateway {
 
@@ -40,41 +33,15 @@ public final class ChatClientChatGateway implements ChatGateway {
     static final String HISTORY_TYPE = DomainRequest.CHAT_HISTORY.name();
     static final String MESSAGE_EVENT = "CHAT_MESSAGE";
 
-    private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(8);
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final Executor IO_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
-
-    private final String host;
-    private final int port;
-    private final Duration timeout;
     private final AtomicBoolean closed = new AtomicBoolean();
     private final List<Consumer<ChatMessageView>> listeners = new CopyOnWriteArrayList<>();
-
-    private ChatClient connection;
+    private final HeartbeatTask transport;
     private AutoCloseable subscription;
     private boolean eventBridgeRequested;
-    private boolean useSession;
-    private HeartbeatTask transport;
 
     public ChatClientChatGateway() {
-        this(readHost(), readPort(), DEFAULT_TIMEOUT);
-        useSession = true;
         transport = UserSession.instance().transport();
-    }
-
-    public ChatClientChatGateway(String host, int port, Duration timeout) {
-        this.host = host;
-        this.port = port;
-        this.timeout = timeout;
-    }
-
-    private static String readHost() {
-        return ConfigLoader.load().server().host();
-    }
-
-    private static int readPort() {
-        AppConfig.Server server = ConfigLoader.load().server();
-        return server.port();
     }
 
     @Override
@@ -106,6 +73,23 @@ public final class ChatClientChatGateway implements ChatGateway {
     }
 
     @Override
+    public CompletableFuture<List<ChatMessageView>> sync(long conversationId, Long afterMessageId, int limit) {
+        var payload = Protocol.object().put("conversationId", conversationId).put("limit", limit);
+        if (afterMessageId != null) payload.put("afterMessageId", afterMessageId);
+        return exchange("CHAT_SYNC", payload).thenApply(response -> parseHistory(response, conversationId));
+    }
+
+    @Override
+    public AutoCloseable onReconnect(Runnable listener) {
+        if (transport == null) return () -> {};
+        var disconnected = new AtomicBoolean();
+        return transport.observe(state -> {
+            if (state == HeartbeatTask.State.RECONNECTING) disconnected.set(true);
+            if (state == HeartbeatTask.State.ONLINE && disconnected.getAndSet(false)) listener.run();
+        });
+    }
+
+    @Override
     public AutoCloseable onMessage(Consumer<ChatMessageView> listener) {
         Consumer<ChatMessageView> registered = java.util.Objects.requireNonNull(listener);
         listeners.add(registered);
@@ -125,102 +109,36 @@ public final class ChatClientChatGateway implements ChatGateway {
                 // Closing the socket below is enough to detach all listeners.
             }
         }
-        ChatClient oldConnection = connection;
-        connection = null;
-        if (oldConnection != null) {
-            oldConnection.close();
-        }
+        listeners.clear();
     }
 
-    private void ensureEventBridge() {
-        synchronized (this) {
-            if (eventBridgeRequested) {
-                return;
-            }
-            eventBridgeRequested = true;
-            if (useSession) {
-                if (transport != null) subscription = transport.onEvent(event -> {
-                    if (MESSAGE_EVENT.equals(event.path("event").asText())) {
-                        var message = parseMessage(event.path("payload"), 0L);
-                        listeners.forEach(listener -> listener.accept(message));
-                    }
-                });
-                return;
-            }
-        }
-        IO_EXECUTOR.execute(() -> {
-            try {
-                ChatClient client = connection();
-                AutoCloseable bridge = client.onEvent(event -> {
-                    if (!MESSAGE_EVENT.equals(event.path("event").asText())) {
-                        return;
-                    }
-                    ChatMessageView message = parseMessage(event.path("payload"), 0L);
-                    listeners.forEach(listener -> listener.accept(message));
-                });
-                synchronized (this) {
-                    subscription = bridge;
-                    if (closed.get()) {
-                        try {
-                            bridge.close();
-                        } catch (Exception ignored) {
-                            // The connection is already being closed.
-                        }
-                    }
-                }
-            } catch (RuntimeException failure) {
-                synchronized (this) {
-                    eventBridgeRequested = false;
-                }
+    private synchronized void ensureEventBridge() {
+        if (eventBridgeRequested || closed.get()) return;
+        eventBridgeRequested = true;
+        if (transport != null) subscription = transport.onEvent(event -> {
+            if (MESSAGE_EVENT.equals(event.path("event").asText())) {
+                var message = parseMessage(event.path("payload"), 0L);
+                listeners.forEach(listener -> listener.accept(message));
             }
         });
     }
 
     private CompletableFuture<ObjectNode> exchange(String type, ObjectNode payload) {
-        if (closed.get()) {
-            return CompletableFuture.failedFuture(
-                new IllegalStateException("Kết nối chat đã được đóng.")
-            );
-        }
-        CompletableFuture<ObjectNode> responseFuture;
-        if (useSession) {
-            if (transport == null) return CompletableFuture.failedFuture(new IllegalStateException("Chưa đăng nhập."));
-            responseFuture = transport.request(type, payload);
-        } else {
-            responseFuture = CompletableFuture.supplyAsync(this::connection, IO_EXECUTOR)
-                .thenCompose(client -> client.request(type, payload, timeout));
-        }
-        return responseFuture.handle((response, failure) -> {
-                if (failure == null) {
-                    return response;
-                }
-                Throwable cause = failure;
-                while (cause instanceof CompletionException && cause.getCause() != null) {
-                    cause = cause.getCause();
-                }
-                if (cause instanceof Protocol.Failure remote) {
-                    throw new IllegalStateException(remote.getMessage());
-                }
-                if (cause instanceof TimeoutException
-                    || cause instanceof SocketTimeoutException) {
-                    throw new IllegalStateException("Server không phản hồi kịp thời.");
-                }
-                throw new IllegalStateException("Không thể kết nối đến server chat.");
-            });
+        if (closed.get()) return CompletableFuture.failedFuture(new IllegalStateException("Kết nối chat đã được đóng."));
+        if (transport == null) return CompletableFuture.failedFuture(new IllegalStateException("Chưa đăng nhập."));
+        return transport.request(type, payload).handle((response, failure) -> {
+            if (failure != null) throw new IllegalStateException(failureMessage(failure));
+            return response;
+        });
     }
 
-    private synchronized ChatClient connection() {
-        if (closed.get()) {
-            throw new IllegalStateException("Kết nối chat đã được đóng.");
-        }
-        try {
-            if (connection == null || connection.isClosed()) {
-                connection = new ChatClient(host, port, timeout);
-            }
-            return connection;
-        } catch (IOException failure) {
-            throw new CompletionException(failure);
-        }
+    static String failureMessage(Throwable failure) {
+        Throwable cause = failure;
+        while (cause instanceof CompletionException && cause.getCause() != null) cause = cause.getCause();
+        if (cause instanceof Protocol.Failure remote) return remote.getMessage();
+        if (cause instanceof TimeoutException || cause instanceof SocketTimeoutException)
+            return "Server không phản hồi kịp thời.";
+        return "Không thể kết nối đến server chat.";
     }
 
     static SendAck parseAck(JsonNode response, String expectedClientId, String text) {
@@ -264,7 +182,7 @@ public final class ChatClientChatGateway implements ChatGateway {
             clientId.isEmpty() ? null : clientId,
             conversationId,
             message.path("senderId").asLong(0L),
-            firstText(message, "text", "content"),
+            message.has("text") ? message.path("text").asText("") : message.path("content").asText(""),
             instantOrEpoch(firstText(message, "createdAt", "sentAt")),
             DeliveryState.SENT
         );

@@ -24,10 +24,10 @@
                 <graphic><FontIcon iconLiteral="fas-users" iconSize="16" /></graphic>
             </Button>
         </HBox>
-        <VBox alignment="CENTER" spacing="8" styleClass="conversation-list" VBox.vgrow="ALWAYS">
-            <Label styleClass="conversation-name" text="Chưa có hội thoại" />
-            <Label maxWidth="260" styleClass="conversation-preview" text="Mở chat từ danh sách bạn bè hoặc kết quả tìm người." wrapText="true" />
-        </VBox>
+        <Button text="Làm mới hội thoại" onAction="#refreshConversations" />
+        <ListView fx:id="conversationList" styleClass="conversation-list" VBox.vgrow="ALWAYS">
+            <placeholder><Label text="Mở chat từ mục Tìm người hoặc Bạn bè." wrapText="true" /></placeholder>
+        </ListView>
     </VBox>
 
     <!-- CENTER: messages and composer -->
@@ -46,6 +46,7 @@
             <Button text="Báo cáo spam" />
         </HBox>
 
+        <Button text="Tải tin cũ hơn" onAction="#loadOlder" />
         <ListView fx:id="messageList" styleClass="chat-message-view" VBox.vgrow="ALWAYS" />
 
         <HBox alignment="CENTER_LEFT" fillHeight="false" prefHeight="60" spacing="10" styleClass="chat-input-bar">

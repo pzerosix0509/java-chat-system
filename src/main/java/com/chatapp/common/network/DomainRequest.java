@@ -7,7 +7,7 @@ public enum DomainRequest {
     BLOCK_ADD(UserId.class), BLOCK_REMOVE(UserId.class), BLOCK_LIST(ProfileGet.class),
     AUTH_PASSWORD_CHANGE(PasswordChange.class),
     AUTH_RESET_REQUEST(ResetRequest.class), AUTH_RESET_CONFIRM(ResetConfirm.class),
-    CHAT_SEND(Send.class), CHAT_HISTORY(History.class),
+    CHAT_OPEN(UserId.class), CHAT_LIST(ConversationList.class), CHAT_SEND(Send.class), CHAT_HISTORY(History.class), CHAT_SYNC(Sync.class),
     GROUP_CREATE(GroupCreate.class), GROUP_LIST(ProfileGet.class), GROUP_RENAME(GroupRename.class),
     GROUP_ADD_MEMBER(GroupMember.class), GROUP_PROMOTE_MEMBER(GroupMember.class),
     GROUP_REMOVE_MEMBER(GroupMember.class), GROUP_LEAVE(GroupId.class), GROUP_MEMBERS(GroupId.class), KEY_GET(KeyVersion.class),
@@ -32,6 +32,8 @@ public enum DomainRequest {
     public record UserId(long userId) {}
     public record SearchUsers(String keyword, int page, int pageSize) {}
     public record Send(long conversationId, String clientMessageId, String text) {}
+    public record Sync(long conversationId, Long afterMessageId, int limit) {}
+    public record ConversationList(Long afterConversationId, int limit) {}
     public record History(long conversationId, Long beforeMessageId, int limit) {}
     public record GroupId(long conversationId) {}
     public record GroupCreate(String groupName, java.util.List<String> memberUsernames) {}

@@ -4,7 +4,17 @@ Phạm vi: `ChatController`, `MessageCell`, `chat.fxml`, `ConversationPresenter`
 adapter `ChatClientChatGateway`. Owner: @wrenevens. Reviewer: @pzerosix0509.
 Tester kiểm tra chéo: @pzerosix0509 (không tự ký QA passed).
 
-## Trạng thái phụ thuộc
+## Bổ sung từ CHAT-01 (#15)
+
+Nhánh triển khai CHAT-01 đã nối server, sidebar hội thoại, nút Chat tại
+Tìm người/Bạn bè/Online và catch-up sau reconnect. Contract và test thật nằm ở
+[CHAT-01](../chat-01.md). Nội dung dưới đây là evidence tại thời điểm USER-02
+ban đầu; các mục Blocked lịch sử không phải kết quả QA mới.
+
+Regression mới: input quá 4000 **bị từ chối**, không tự cắt; cursor theo time+id;
+ACK/history trễ không đi vào hội thoại vừa chuyển; client key được scoped theo sender.
+
+## Trạng thái phụ thuộc (tại thời điểm USER-02 ban đầu)
 
 - #12 (USER-01) đã có code trên `origin/main` nhưng issue vẫn mở chờ QA; shell,
   điều hướng và session UI dùng làm nền tảng ở đây.

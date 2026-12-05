@@ -1,0 +1,248 @@
+package com.chatapp.user.repository;
+
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+/** Server-owned JDBC operations; callers must hold one transaction through authorization and commit. */
+public final class MessageDao {
+    public record Row(long messageId, long conversationId, long senderId,
+                      String clientMessageId, String text, Instant createdAt) { }
+
+    public static final class Rejected extends SQLException {
+        public final String code;
+        public Rejected(String code) { super(code); this.code = code; }
+    }
+
+    private static Rejected forbidden() { return new Rejected("FORBIDDEN"); }
+
+    public void authorize(Connection db, long actor, UUID session, long other) throws SQLException {
+        if (actor == other || actor <= 0 || other <= 0) throw forbidden();
+        // Same lock order as BlockDao. Login, account lock and password reset also lock users.
+        // This serializes concurrent opens/sends, block changes and session revocation.
+        try (var query = db.prepareStatement(
+                "SELECT user_id, status FROM users WHERE user_id IN (?,?) ORDER BY user_id FOR UPDATE")) {
+            query.setLong(1, actor);
+            query.setLong(2, other);
+            int count = 0;
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) {
+                    if (!"ACTIVE".equals(rows.getString(2))) throw forbidden();
+                    count++;
+                }
+            }
+            if (count != 2) throw forbidden();
+        }
+        try (var query = db.prepareStatement("""
+                SELECT 1 FROM user_sessions WHERE session_id=? AND user_id=? AND login_role='USER'
+                  AND ended_at IS NULL AND started_at > statement_timestamp()-interval '12 hours' FOR UPDATE
+                """)) {
+            query.setObject(1, session);
+            query.setLong(2, actor);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) throw new Rejected("INVALID_SESSION");
+            }
+        }
+        try (var query = db.prepareStatement("""
+                SELECT count(*) FROM user_roles ur JOIN roles r USING(role_id)
+                WHERE ur.user_id IN (?,?) AND r.role_code='USER'
+                """)) {
+            query.setLong(1, actor);
+            query.setLong(2, other);
+            try (var rows = query.executeQuery()) {
+                rows.next();
+                if (rows.getInt(1) != 2) throw forbidden();
+            }
+        }
+        try (var query = db.prepareStatement("""
+                SELECT 1 FROM user_blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)
+                """)) {
+            query.setLong(1, actor);
+            query.setLong(2, other);
+            query.setLong(3, other);
+            query.setLong(4, actor);
+            try (var rows = query.executeQuery()) {
+                if (rows.next()) throw new Rejected("BLOCKED");
+            }
+        }
+    }
+
+    public long peer(Connection db, long conversation, long actor) throws SQLException {
+        try (var query = db.prepareStatement("""
+                SELECT user_low_id,user_high_id FROM direct_conversations
+                WHERE conversation_id=? AND ? IN (user_low_id,user_high_id)
+                """)) {
+            query.setLong(1, conversation);
+            query.setLong(2, actor);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) throw forbidden();
+                return rows.getLong(1) == actor ? rows.getLong(2) : rows.getLong(1);
+            }
+        }
+    }
+
+    public void membership(Connection db, long conversation, long actor, long other) throws SQLException {
+        try (var query = db.prepareStatement("""
+                SELECT user_id,left_at FROM conversation_members
+                WHERE conversation_id=? AND user_id IN (?,?) ORDER BY user_id FOR UPDATE
+                """)) {
+            query.setLong(1, conversation);
+            query.setLong(2, actor);
+            query.setLong(3, other);
+            int count = 0;
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) {
+                    if (rows.getObject(2) != null) throw forbidden();
+                    count++;
+                }
+            }
+            if (count != 2) throw forbidden();
+        }
+    }
+
+    public long open(Connection db, long actor, long other) throws SQLException {
+        long low = Math.min(actor, other);
+        long high = Math.max(actor, other);
+        try (var query = db.prepareStatement(
+                "SELECT conversation_id FROM direct_conversations WHERE user_low_id=? AND user_high_id=?")) {
+            query.setLong(1, low);
+            query.setLong(2, high);
+            try (var rows = query.executeQuery()) {
+                if (rows.next()) {
+                    long id = rows.getLong(1);
+                    membership(db, id, actor, other);
+                    return id;
+                }
+            }
+        }
+        long id;
+        try (var query = db.prepareStatement("""
+                INSERT INTO conversations(conversation_type,created_by) VALUES ('DIRECT',?) RETURNING conversation_id
+                """)) {
+            query.setLong(1, actor);
+            try (var rows = query.executeQuery()) { rows.next(); id = rows.getLong(1); }
+        }
+        try (var query = db.prepareStatement(
+                "INSERT INTO direct_conversations(conversation_id,user_low_id,user_high_id) VALUES (?,?,?)")) {
+            query.setLong(1, id);
+            query.setLong(2, low);
+            query.setLong(3, high);
+            query.executeUpdate();
+        }
+        try (var query = db.prepareStatement("""
+                INSERT INTO conversation_members(conversation_id,user_id,added_by) VALUES (?,?,?),(?,?,?)
+                """)) {
+            query.setLong(1, id);
+            query.setLong(2, low);
+            query.setLong(3, actor);
+            query.setLong(4, id);
+            query.setLong(5, high);
+            query.setLong(6, actor);
+            query.executeUpdate();
+        }
+        return id;
+    }
+
+    public record Conversation(long conversationId, long peerId, String username) {}
+
+    public List<Conversation> list(Connection db, long actor, UUID session, long after, int limit) throws SQLException {
+        try (var q = db.prepareStatement("""
+            SELECT d.conversation_id, u.user_id, u.username
+            FROM direct_conversations d
+            JOIN users u ON u.user_id=CASE WHEN d.user_low_id=? THEN d.user_high_id ELSE d.user_low_id END
+            JOIN users a ON a.user_id=? AND a.status='ACTIVE'
+            JOIN conversation_members mine ON mine.conversation_id=d.conversation_id AND mine.user_id=a.user_id AND mine.left_at IS NULL
+            JOIN conversation_members theirs ON theirs.conversation_id=d.conversation_id AND theirs.user_id=u.user_id AND theirs.left_at IS NULL
+            WHERE ? IN (d.user_low_id,d.user_high_id) AND d.conversation_id>? AND u.status='ACTIVE'
+              AND EXISTS (SELECT 1 FROM user_sessions s WHERE s.session_id=? AND s.user_id=a.user_id AND s.login_role='USER'
+                          AND s.ended_at IS NULL AND s.started_at>statement_timestamp()-interval '12 hours')
+              AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r USING(role_id) WHERE ur.user_id=a.user_id AND r.role_code='USER')
+              AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r USING(role_id) WHERE ur.user_id=u.user_id AND r.role_code='USER')
+              AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_id=a.user_id AND b.blocked_id=u.user_id)
+                              OR (b.blocker_id=u.user_id AND b.blocked_id=a.user_id))
+            ORDER BY d.conversation_id LIMIT ?
+            """)) {
+            q.setLong(1, actor);
+            q.setLong(2, actor);
+            q.setLong(3, actor);
+            q.setLong(4, after);
+            q.setObject(5, session);
+            q.setInt(6, limit);
+            var rows = new ArrayList<Conversation>();
+            try (var r = q.executeQuery()) {
+                while (r.next()) rows.add(new Conversation(r.getLong(1), r.getLong(2), r.getString(3)));
+            }
+            return rows;
+        }
+    }
+
+    private Row read(ResultSet rows) throws SQLException {
+        return new Row(rows.getLong("message_id"), rows.getLong("conversation_id"), rows.getLong("sender_id"),
+                rows.getString("client_message_id"), rows.getString("body_text"), rows.getTimestamp("created_at").toInstant());
+    }
+
+    public Row save(Connection db, long conversation, long actor, String clientId, String text) throws SQLException {
+        try (var query = db.prepareStatement("SELECT * FROM messages WHERE sender_id=? AND client_message_id=?")) {
+            query.setLong(1, actor);
+            query.setString(2, clientId);
+            try (var rows = query.executeQuery()) {
+                if (rows.next()) {
+                    Row old = read(rows);
+                    if (old.conversationId() != conversation || !Objects.equals(old.text(), text)) {
+                        throw new Rejected("IDEMPOTENCY_CONFLICT");
+                    }
+                    return old;
+                }
+            }
+        }
+        // Pair locks serialize commits. Do not use transaction-start NOW(): a waiting transaction
+        // could otherwise commit behind an already returned cursor with an older timestamp.
+        try (var query = db.prepareStatement("""
+                INSERT INTO messages(conversation_id,sender_id,client_message_id,body_text,created_at)
+                VALUES (?,?,?,?,GREATEST(clock_timestamp(),(SELECT max(created_at) FROM messages WHERE conversation_id=?)))
+                RETURNING *
+                """)) {
+            query.setLong(1, conversation);
+            query.setLong(2, actor);
+            query.setString(3, clientId);
+            query.setString(4, text);
+            query.setLong(5, conversation);
+            try (var rows = query.executeQuery()) { rows.next(); return read(rows); }
+        }
+    }
+
+    public List<Row> history(Connection db, long conversation, Long cursor, int limit, boolean forward) throws SQLException {
+        String comparison = forward ? ">" : "<";
+        String order = forward ? "ASC" : "DESC";
+        if (cursor != null) {
+            try (var query = db.prepareStatement("SELECT 1 FROM messages WHERE message_id=? AND conversation_id=?")) {
+                query.setLong(1, cursor);
+                query.setLong(2, conversation);
+                try (var rows = query.executeQuery()) {
+                    if (!rows.next()) throw new Rejected("INVALID_CURSOR");
+                }
+            }
+        }
+        String boundary = cursor == null ? "" : " AND (created_at,message_id) " + comparison
+                + " (SELECT created_at,message_id FROM messages WHERE message_id=?)";
+        try (var query = db.prepareStatement("SELECT * FROM messages WHERE conversation_id=?" + boundary
+                + " ORDER BY created_at " + order + ",message_id " + order + " LIMIT ?")) {
+            int position = 1;
+            query.setLong(position++, conversation);
+            if (cursor != null) query.setLong(position++, cursor);
+            query.setInt(position, limit);
+            var result = new ArrayList<Row>();
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) result.add(read(rows));
+            }
+            if (!forward) Collections.reverse(result);
+            return result;
+        }
+    }
+}

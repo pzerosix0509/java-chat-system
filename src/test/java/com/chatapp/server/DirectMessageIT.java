@@ -1,0 +1,366 @@
+package com.chatapp.server;
+
+import com.chatapp.common.config.DatabaseConfig;
+import com.chatapp.common.network.ChatClient;
+import com.chatapp.common.network.Protocol;
+import com.chatapp.common.security.PasswordHasher;
+import com.chatapp.common.util.DbUtil;
+import com.chatapp.user.repository.MessageDao;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.net.*;
+import java.nio.file.*;
+import java.sql.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import org.junit.jupiter.api.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Real PostgreSQL transactions and TCP clients; each case owns an isolated schema. */
+class DirectMessageIT {
+    private static final Duration TIMEOUT = Duration.ofSeconds(10);
+    private final String schema = "chat_" + UUID.randomUUID().toString().replace("-", "");
+    private final List<ChatClient> clients = new ArrayList<>();
+    private Connection fixture;
+    private DbUtil db;
+    private ChatService chat;
+    private ChatServer server;
+    private CompletableFuture<Void> serving;
+    private int port;
+    private record User(long id, String token, ChatClient wire) { }
+
+    @BeforeEach void start() throws Exception {
+        String url = System.getenv("CHATAPP_TEST_DB_URL");
+        String username = System.getenv("CHATAPP_TEST_DB_USERNAME");
+        String password = System.getenv("CHATAPP_TEST_DB_PASSWORD");
+        fixture = DriverManager.getConnection(url, username, password);
+        execute("CREATE SCHEMA " + schema);
+        fixture.setSchema(schema);
+        for (String file : new String[]{"00_database.sql","10_users_auth.sql","20_social.sql","30_conversations.sql","40_messages.sql"})
+            execute(Files.readString(Path.of("database/sql/schema",file)));
+        db = new DbUtil(new DatabaseConfig(url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema,
+                username,password,"org.postgresql.Driver",8));
+        chat = new ChatService(db);
+        startServer();
+    }
+
+    private void startServer() throws Exception {
+        var router = new MessageRouter();
+        var auth = new AccountAuthService(db,new PasswordHasher("argon2id"));
+        var sessions = auth.registerHandlers(router,Duration.ofMinutes(5),Clock.systemUTC());
+        new DirectMessageHandler(chat,sessions).registerHandlers(router);
+        new BlockHandler(auth,new BlockService(db)).registerHandlers(router);
+        var listener = new ServerSocket(0,16,InetAddress.getLoopbackAddress());
+        port = listener.getLocalPort();
+        server = new ChatServer(listener,router);
+        serving = CompletableFuture.runAsync(() -> {
+            try { server.serve(); } catch (Exception e) { throw new CompletionException(e); }
+        });
+    }
+
+    @AfterEach void stop() throws Exception {
+        clients.forEach(ChatClient::close);
+        if (server != null) server.close();
+        if (serving != null) serving.get(10,TimeUnit.SECONDS);
+        if (db != null) db.close();
+        if (fixture != null) {
+            if (!fixture.getAutoCommit()) { fixture.rollback(); fixture.setAutoCommit(true); }
+            execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+            fixture.close();
+        }
+    }
+
+    private ChatClient wire() throws Exception {
+        var wire = new ChatClient("127.0.0.1",port,TIMEOUT);
+        clients.add(wire);
+        return wire;
+    }
+
+    private User register(String name) throws Exception {
+        var wire = wire();
+        var result = request(wire,"AUTH_REGISTER",Protocol.object().put("username",name).put("fullName",name)
+                .put("email",name+"@example.test").put("password","ChatTest@2026"));
+        return new User(result.path("userId").asLong(),result.path("sessionToken").asText(),wire);
+    }
+
+    private User resume(User user) throws Exception {
+        var wire=wire();
+        request(wire,"AUTH_RESUME",Protocol.object().put("sessionToken",user.token()));
+        return new User(user.id(),user.token(),wire);
+    }
+
+    private JsonNode request(ChatClient wire,String type,ObjectNode payload) {
+        return wire.request(type,payload,TIMEOUT).join().path("result");
+    }
+    private long open(User a,User b) {
+        return request(a.wire(),"CHAT_OPEN",Protocol.object().put("userId",b.id())).path("conversationId").asLong();
+    }
+    private ObjectNode sendPayload(long conversation,String key,String text) {
+        return Protocol.object().put("conversationId",conversation).put("clientMessageId",key).put("text",text);
+    }
+    private JsonNode send(User user,long conversation,String key,String text) {
+        return request(user.wire(),"CHAT_SEND",sendPayload(conversation,key,text));
+    }
+    private String failure(Runnable request) {
+        var error=assertThrows(CompletionException.class,request::run);
+        return assertInstanceOf(Protocol.Failure.class,error.getCause()).code();
+    }
+    private void execute(String sql) throws Exception { try(var q=fixture.createStatement()){q.execute(sql);} }
+    private long count(String sql) throws Exception {
+        try(var q=fixture.createStatement();var rows=q.executeQuery(sql)){assertTrue(rows.next());return rows.getLong(1);}
+    }
+
+    @Test void onlineAckIsCommittedSenderCannotBeForgedAndRetryIsUnique() throws Exception {
+        var a=register("alice"); var b=register("bravo");
+        long id=open(a,b);
+        assertEquals(id,open(b,a));
+        var events=new LinkedBlockingQueue<JsonNode>();
+        b.wire().onEvent(event->{if(event.path("event").asText().equals("CHAT_MESSAGE"))events.add(event.path("payload"));});
+        var ack=request(a.wire(),"CHAT_SEND",sendPayload(id,"key-1","hello").put("senderId",b.id()));
+        assertEquals(a.id(),ack.path("senderId").asLong());
+        assertTrue(ack.path("messageId").asLong()>0);
+        assertDoesNotThrow(()->Instant.parse(ack.path("createdAt").asText()));
+        assertEquals(1,count("SELECT count(*) FROM messages"),"ACK implies independently visible committed row");
+        assertEquals(ack,events.poll(5,TimeUnit.SECONDS));
+        assertEquals(ack,send(a,id,"key-1","hello"));
+        assertEquals("IDEMPOTENCY_CONFLICT",failure(()->send(a,id,"key-1","changed")));
+        send(b,id,"key-1","other sender may reuse key");
+        assertEquals(2,count("SELECT count(*) FROM messages"));
+    }
+
+    @Test void offlineMessagesSurviveServerRestartAndCursorSyncReturnsEveryRow() throws Exception {
+        var a=register("alice");var b=register("bravo");long id=open(a,b);
+        b.wire().close();
+        var expected=new ArrayList<Long>();
+        for(int i=0;i<25;i++)expected.add(send(a,id,"offline-"+i,"message "+i).path("messageId").asLong());
+        server.close();serving.get(10,TimeUnit.SECONDS);startServer();
+        var backWire=wire();
+        var login=request(backWire,"AUTH_LOGIN",Protocol.object().put("identifier","bravo").put("password","ChatTest@2026").put("role","USER"));
+        var back=new User(login.path("userId").asLong(),login.path("sessionToken").asText(),backWire);
+        var sender=resume(a);
+        var inbox=request(back.wire(),"CHAT_LIST",Protocol.object()).path("conversations");
+        assertEquals(1,inbox.size());assertEquals(id,inbox.get(0).path("conversationId").asLong());
+        var actual=new ArrayList<Long>();Long cursor=null;
+        while(true){
+            var payload=Protocol.object().put("conversationId",id).put("limit",7);
+            if(cursor!=null)payload.put("afterMessageId",cursor);
+            var page=request(back.wire(),"CHAT_SYNC",payload).path("messages");
+            if(page.isEmpty())break;
+            page.forEach(row->actual.add(row.path("messageId").asLong()));cursor=actual.getLast();
+        }
+        assertEquals(expected,actual);
+        assertEquals(expected.getFirst(),send(sender,id,"offline-0","message 0").path("messageId").asLong());
+        assertEquals(25,count("SELECT count(*) FROM messages"));
+        var history=request(back.wire(),"CHAT_HISTORY",Protocol.object().put("conversationId",id).put("limit",100)).path("messages");
+        assertEquals(25,history.size());
+    }
+
+    @Test void concurrentOpensAndRetriesHaveOneConversationAndOneMessage() throws Exception {
+        var a=register("alice");var b=register("bravo");
+        var start=new CountDownLatch(1);
+        try(var pool=Executors.newVirtualThreadPerTaskExecutor()){
+            var tasks=new ArrayList<Future<Long>>();
+            for(int i=0;i<12;i++){
+                var actor=i%2==0?a:b;var other=i%2==0?b:a;
+                tasks.add(pool.submit(()->{start.await();return chat.open(actor.id(),SessionCredential.key(actor.token()),other.id());}));
+            }
+            start.countDown();var ids=new HashSet<Long>();for(var task:tasks)ids.add(task.get(10,TimeUnit.SECONDS));
+            assertEquals(1,ids.size());long id=ids.iterator().next();
+            var sends=new ArrayList<Future<Long>>();
+            for(int i=0;i<12;i++)sends.add(pool.submit(()->chat.send(a.id(),SessionCredential.key(a.token()),id,"retry","hello").message().messageId()));
+            var messageIds=new HashSet<Long>();for(var task:sends)messageIds.add(task.get(10,TimeUnit.SECONDS));
+            assertEquals(1,messageIds.size());
+        }
+        assertEquals(1,count("SELECT count(*) FROM conversations"));
+        assertEquals(2,count("SELECT count(*) FROM conversation_members"));
+        assertEquals(1,count("SELECT count(*) FROM messages"));
+    }
+
+    @Test void outsidersLeftMembersBlocksAndInactiveUsersCannotReadOrSend() throws Exception {
+        var a=register("alice");var b=register("bravo");var c=register("charlie");long id=open(a,b);
+        var history=Protocol.object().put("conversationId",id);
+        assertEquals("FORBIDDEN",failure(()->send(c,id,"x","outsider")));
+        assertEquals("FORBIDDEN",failure(()->request(c.wire(),"CHAT_HISTORY",history)));
+        try(var stranger=wire()) {assertEquals("INVALID_SESSION",failure(()->request(stranger,"CHAT_SEND",sendPayload(id,"x","no auth"))));}
+        assertEquals("FORBIDDEN",failure(()->open(a,a)));
+        assertEquals("FORBIDDEN",failure(()->request(a.wire(),"CHAT_OPEN",Protocol.object().put("userId",999999))));
+        for(boolean reverse:new boolean[]{false,true}){
+            var blocker=reverse?b:a;var blocked=reverse?a:b;
+            request(blocker.wire(),"BLOCK_ADD",Protocol.object().put("userId",blocked.id()));
+            assertEquals("BLOCKED",failure(()->send(a,id,"blocked","x")));
+            assertEquals("BLOCKED",failure(()->request(b.wire(),"CHAT_HISTORY",history)));
+            assertTrue(request(a.wire(),"CHAT_LIST",Protocol.object()).path("conversations").isEmpty());
+            request(blocker.wire(),"BLOCK_REMOVE",Protocol.object().put("userId",blocked.id()));
+        }
+        execute("UPDATE conversation_members SET left_at=now() WHERE user_id="+b.id());
+        assertEquals("FORBIDDEN",failure(()->send(a,id,"left","x")));
+        assertEquals("FORBIDDEN",failure(()->open(a,b)));
+        assertEquals("FORBIDDEN",failure(()->request(b.wire(),"CHAT_HISTORY",history)));
+        execute("UPDATE conversation_members SET left_at=NULL");
+        execute("UPDATE users SET status='LOCKED' WHERE user_id="+b.id());
+        assertEquals("FORBIDDEN",failure(()->send(a,id,"locked","x")));
+        execute("UPDATE users SET status='DELETED',deleted_at=now() WHERE user_id="+b.id());
+        assertEquals("FORBIDDEN",failure(()->request(a.wire(),"CHAT_HISTORY",history)));
+        assertEquals(0,count("SELECT count(*) FROM messages"));
+    }
+
+    @Test void missingMembershipRolesAndExpiredOrAdminSessionsAreRejectedInsideTransaction() throws Exception {
+        var a=register("alice");var b=register("bravo");long id=open(a,b);
+        var key=SessionCredential.key(a.token());
+        execute("DELETE FROM conversation_members WHERE user_id="+b.id());
+        assertEquals("FORBIDDEN",assertThrows(MessageDao.Rejected.class,()->chat.send(a.id(),key,id,"missing","x")).code);
+        execute("INSERT INTO conversation_members(conversation_id,user_id,added_by) VALUES ("+id+","+b.id()+","+a.id()+")");
+        execute("DELETE FROM user_roles WHERE user_id="+b.id());
+        assertEquals("FORBIDDEN",assertThrows(MessageDao.Rejected.class,()->chat.history(a.id(),key,id,null,1,false)).code);
+        execute("INSERT INTO user_roles(user_id,role_id) SELECT "+b.id()+",role_id FROM roles WHERE role_code='USER'");
+        execute("UPDATE user_sessions SET login_role='ADMIN' WHERE user_id="+a.id());
+        assertEquals("INVALID_SESSION",assertThrows(MessageDao.Rejected.class,()->chat.send(a.id(),key,id,"admin","x")).code);
+        execute("UPDATE user_sessions SET login_role='USER',started_at=now()-interval '13 hours' WHERE user_id="+a.id());
+        assertEquals("INVALID_SESSION",assertThrows(MessageDao.Rejected.class,()->chat.history(a.id(),key,id,null,1,true)).code);
+        assertEquals("FORBIDDEN",assertThrows(MessageDao.Rejected.class,()->chat.open(-1,key,b.id())).code);
+        assertEquals("FORBIDDEN",assertThrows(MessageDao.Rejected.class,()->chat.open(a.id(),key,0)).code);
+        assertEquals(0,count("SELECT count(*) FROM messages"));
+    }
+
+    @Test void simultaneousOppositeDirectionSendsHaveMonotonicCommittedCursors() throws Exception {
+        var a=register("alice");var b=register("bravo");long id=open(a,b);
+        try(var pool=Executors.newVirtualThreadPerTaskExecutor()) {
+            var futures=new ArrayList<Future<MessageDao.Row>>();
+            for(int i=0;i<20;i++) {
+                var actor=i%2==0?a:b;String key="concurrent-"+i;
+                futures.add(pool.submit(()->chat.send(actor.id(),SessionCredential.key(actor.token()),id,key,key).message()));
+            }
+            var acknowledged=new HashSet<Long>();
+            for(var f:futures)acknowledged.add(f.get(10,TimeUnit.SECONDS).messageId());
+            var rows=chat.history(b.id(),SessionCredential.key(b.token()),id,null,100,true);
+            assertEquals(20,acknowledged.size());
+            assertEquals(acknowledged,new HashSet<>(rows.stream().map(MessageDao.Row::messageId).toList()));
+            for(int i=1;i<rows.size();i++) {
+                assertTrue(rows.get(i).messageId()>rows.get(i-1).messageId());
+                assertFalse(rows.get(i).createdAt().isBefore(rows.get(i-1).createdAt()));
+            }
+        }
+    }
+
+    @Test void staleSessionIsRecheckedAfterWaitingForWriteLock() throws Exception {
+        var a=register("alice");var b=register("bravo");long id=open(a,b);
+        fixture.setAutoCommit(false);
+        execute("UPDATE users SET full_name='lock held' WHERE user_id="+a.id());
+        var future=CompletableFuture.supplyAsync(()->{
+            try {chat.send(a.id(),SessionCredential.key(a.token()),id,"stale","x");return "OK";}
+            catch(Exception e){return ((MessageDao.Rejected)e).code;}
+        });
+        // Prove the request is actually waiting; no timing-only sleep race.
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+        while(count("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE 'SELECT user_id, status FROM users%'")==0){
+            assertTrue(System.nanoTime()<deadline,"send should wait on user lock");
+            execute("SELECT pg_stat_clear_snapshot()");
+            Thread.sleep(10);
+        }
+        execute("UPDATE user_sessions SET ended_at=clock_timestamp() WHERE user_id="+a.id());
+        fixture.commit();fixture.setAutoCommit(true);
+        assertEquals("INVALID_SESSION",future.get(10,TimeUnit.SECONDS));
+        assertEquals(0,count("SELECT count(*) FROM messages"));
+    }
+
+    @Test void commitFailureProducesNoAckNoEventAndNoRow() throws Exception {
+        var a=register("alice");var b=register("bravo");long id=open(a,b);
+        var events=new LinkedBlockingQueue<JsonNode>();
+        b.wire().onEvent(e->{if(e.path("event").asText().equals("CHAT_MESSAGE"))events.add(e);});
+        execute("CREATE FUNCTION reject_message() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected commit failure'; END $$");
+        execute("CREATE CONSTRAINT TRIGGER reject_commit AFTER INSERT ON messages DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_message()");
+        assertEquals("DATABASE",failure(()->send(a,id,"commit","hello")));
+        assertEquals(0,count("SELECT count(*) FROM messages"));
+        assertNull(events.poll(200,TimeUnit.MILLISECONDS));
+        execute("DROP TRIGGER reject_commit ON messages");
+        send(a,id,"commit","hello");assertEquals(1,count("SELECT count(*) FROM messages"));
+    }
+
+    @Test void pagingUsesTimeAndIdEvenWithTiesNonMonotonicIdsAndNewInserts() throws Exception {
+        var a=register("alice");var b=register("bravo");var c=register("charlie");long id=open(a,b);
+        long first=send(a,id,"one","1").path("messageId").asLong();
+        long second=send(a,id,"two","2").path("messageId").asLong();
+        long third=send(a,id,"three","3").path("messageId").asLong();
+        execute("UPDATE messages SET created_at='2020-01-02' WHERE message_id="+first);
+        execute("UPDATE messages SET created_at='2020-01-01' WHERE message_id IN ("+second+","+third+")");
+        var latest=request(b.wire(),"CHAT_HISTORY",Protocol.object().put("conversationId",id).put("limit",2));
+        assertEquals(third,latest.path("messages").get(0).path("messageId").asLong());
+        assertEquals(first,latest.path("messages").get(1).path("messageId").asLong());
+        send(a,id,"new","insert between pages");
+        var older=request(b.wire(),"CHAT_HISTORY",Protocol.object().put("conversationId",id).put("beforeMessageId",third).put("limit",2));
+        assertEquals(1,older.path("messages").size());assertEquals(second,older.path("messages").get(0).path("messageId").asLong());
+        long other=open(a,c);long foreign=send(a,other,"foreign","x").path("messageId").asLong();
+        assertEquals("INVALID_CURSOR",failure(()->request(b.wire(),"CHAT_HISTORY",Protocol.object().put("conversationId",id).put("beforeMessageId",foreign))));
+        assertEquals("IDEMPOTENCY_CONFLICT",failure(()->send(a,other,"one","1")));
+        assertEquals("VALIDATION",failure(()->send(a,id,"empty","  ")));
+        assertEquals("VALIDATION",failure(()->send(a,id,"long","x".repeat(4001))));
+        send(a,id,"boundary","x".repeat(4000));
+    }
+
+    @Test void productionClientGatewayUsesAuthenticatedTransportAndReconnectCatchup() throws Exception {
+        var a=register("alice");var b=register("bravo");
+        var session=com.chatapp.user.session.UserSession.instance();
+        var transport=new com.chatapp.common.network.HeartbeatTask(b.wire(),"127.0.0.1",port,b.token(),TIMEOUT,1);
+        session.set(new com.chatapp.user.auth.AuthResult(b.token(),b.id(),"bravo","Bravo","USER"));
+        session.attach(transport);
+        try(var gateway=new com.chatapp.user.chat.ChatClientChatGateway()) {
+            var clientService=new com.chatapp.user.service.ChatService(transport);
+            long id=clientService.open(a.id()).join();
+            var conversations=clientService.list(null).join();
+            assertEquals(1,conversations.size());
+            assertEquals("@alice",conversations.getFirst().toString());
+            assertTrue(clientService.list(id).join().isEmpty());
+            var received=new LinkedBlockingQueue<com.chatapp.user.model.ChatMessageView>();
+            gateway.onMessage(received::add);
+            var ack=send(a,id,"adapter","  exact text  ");
+            var event=received.poll(5,TimeUnit.SECONDS);
+            assertNotNull(event);assertEquals("  exact text  ",event.text());
+            assertEquals(ack.path("messageId").asLong(),event.messageId());
+            assertEquals("  exact text  ",gateway.history(id,null,20).join().getFirst().text());
+            assertEquals(1,gateway.sync(id,null,100).join().size());
+            assertTrue(gateway.history(id,event.messageId(),20).join().isEmpty());
+            assertThrows(CompletionException.class,()->gateway.send("invalid",id," ").join());
+            var own=gateway.send("client-send",id,"reply").join();
+            assertTrue(own.messageId()>event.messageId());
+            var reconnected=new CompletableFuture<Void>();
+            gateway.onReconnect(()->reconnected.complete(null));
+            b.wire().close();
+            send(a,id,"during-disconnect","catch me");
+            reconnected.get(15,TimeUnit.SECONDS);
+            var catchup=gateway.sync(id,event.messageId(),100).join();
+            assertEquals(2,catchup.size());
+            assertEquals("catch me",catchup.getLast().text());
+        } finally { session.clear(); }
+    }
+
+    @Test void longMessagesRemainPageableWithinWireLimit() throws Exception {
+        var a=register("alice");var b=register("bravo");long id=open(a,b);
+        String text="あ".repeat(4000);
+        for(int i=0;i<20;i++)send(a,id,"large-"+i,text);
+        for(String type:List.of("CHAT_SYNC","CHAT_HISTORY")) {
+            Long cursor=null;var seen=new HashSet<Long>();
+            while(true) {
+                var payload=Protocol.object().put("conversationId",id).put("limit",100);
+                if(cursor!=null)payload.put(type.equals("CHAT_SYNC")?"afterMessageId":"beforeMessageId",cursor);
+                var result=request(b.wire(),type,payload);var page=result.path("messages");
+                if(page.isEmpty())break;
+                assertTrue(page.size()<20,"large page must be bounded by frame bytes");
+                page.forEach(row->{assertTrue(seen.add(row.path("messageId").asLong()));assertEquals(text,row.path("text").asText());});
+                cursor=result.path("nextCursor").asLong();
+            }
+            assertEquals(20,seen.size());
+        }
+    }
+
+    @Test void migrationPreservesLegacyRowsAndUniqueConstraintSurvivesReplay() throws Exception {
+        var a=register("alice");var b=register("bravo");long id=open(a,b);send(a,id,"legacy","hello");
+        execute("ALTER TABLE messages DROP COLUMN client_message_id");
+        String migration=Files.readString(Path.of("script/migrations/005_direct_message_idempotency.sql"));
+        execute(migration);execute(migration);
+        assertEquals(1,count("SELECT count(*) FROM messages WHERE client_message_id IS NULL"));
+        send(a,id,"new","new");
+        assertThrows(SQLException.class,()->execute("INSERT INTO messages(conversation_id,sender_id,client_message_id,body_text) VALUES ("+id+","+a.id()+",'new','duplicate')"));
+        assertEquals(2,count("SELECT count(*) FROM messages"));
+    }
+}

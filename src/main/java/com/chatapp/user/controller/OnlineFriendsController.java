@@ -34,6 +34,8 @@ public final class OnlineFriendsController implements AutoCloseable {
     private FriendService friends;
     private AutoCloseable presenceSubscription;
     private long requestVersion;
+    private java.util.function.LongConsumer openChat = id -> {};
+    public void setOpenChat(java.util.function.LongConsumer action) { openChat = action; }
     private Consumer<String> createGroup = username -> { };
 
     @FXML
@@ -76,9 +78,8 @@ public final class OnlineFriendsController implements AutoCloseable {
     @FXML
     private void handleChat() {
         var selected = onlineFriendsTable.getSelectionModel().getSelectedItem();
-        statusLabel.setText(selected == null
-                ? "Hãy chọn một người bạn để mở chat."
-                : "Chat với @" + selected.username() + " sẽ được nối với USER-02/CHAT-01 khi server chat sẵn sàng.");
+        if (selected == null) statusLabel.setText("Hãy chọn người dùng để mở chat.");
+        else openChat.accept(selected.userId());
     }
 
     @FXML

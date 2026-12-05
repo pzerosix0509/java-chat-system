@@ -32,7 +32,8 @@ public record ChatMessageView(
         if (other == null) {
             return false;
         }
-        if (clientMessageId != null && clientMessageId.equals(other.clientMessageId)) {
+        if (senderId == other.senderId && conversationId == other.conversationId
+                && clientMessageId != null && clientMessageId.equals(other.clientMessageId)) {
             return true;
         }
         return messageId != null && messageId.equals(other.messageId);

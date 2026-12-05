@@ -126,7 +126,9 @@ class ConversationPresenterTest {
         assertTrue(gateway.sendCalls.isEmpty());
 
         presenter.send("x".repeat(5_000));
-        assertEquals(ConversationPresenter.MAX_MESSAGE_LENGTH, gateway.sendCalls.get(0).text().length());
+        assertTrue(gateway.sendCalls.isEmpty(), "Oversized input must not be silently truncated");
+        presenter.send("x".repeat(4000));
+        assertEquals(4000, gateway.sendCalls.getFirst().text().length());
     }
 
     @Test
@@ -361,7 +363,7 @@ class ConversationPresenterTest {
     }
 
     @Test
-    void lateAckAfterConversationSwitchAddsOneBubble() {
+    void lateAckAfterConversationSwitchCannotLeakIntoAnotherConversation() {
         FakeGateway gateway = new FakeGateway();
         ConversationPresenter presenter = new ConversationPresenter(gateway, Runnable::run, () -> 1L);
         presenter.openConversation(42L);
@@ -371,10 +373,7 @@ class ConversationPresenterTest {
         presenter.openConversation(7L);
         gateway.completeSend(new SendAck(55L, clientId, "late", at(55)), null);
 
-        assertEquals(1, presenter.messages().size());
-        assertEquals(55L, presenter.messages().get(0).messageId());
-        assertEquals(7L, presenter.messages().get(0).conversationId());
-        assertEquals(1L, presenter.messages().get(0).senderId());
+        assertTrue(presenter.messages().isEmpty());
     }
 
     @Test
@@ -484,7 +483,64 @@ class ConversationPresenterTest {
     private record HistoryCall(long conversationId, Long beforeMessageId, int limit) {
     }
 
+    @Test void reconnectRecoversAllPagesAndDeduplicatesLiveEvents() {
+        FakeGateway gateway = new FakeGateway();
+        ConversationPresenter presenter = new ConversationPresenter(gateway, Runnable::run, () -> 1L);
+        presenter.openConversation(42L);
+        var first = java.util.stream.LongStream.rangeClosed(1,100).mapToObj(id -> message(id,"offline")).toList();
+        gateway.syncResults.add(Completed(first));
+        gateway.syncResults.add(Completed(List.of(message(101,"last"))));
+        gateway.push(message(101,"live raced catch-up"));
+        gateway.reconnect.run();
+        assertEquals(101,presenter.messages().size());
+        assertEquals(List.of(0L,100L,101L),gateway.syncCursors);
+        assertEquals(1L,presenter.messages().getFirst().messageId());
+        gateway.syncResults.add(CompletableFuture.failedFuture(new IllegalStateException("lost")));
+        gateway.reconnect.run();
+        assertEquals(State.ERROR,presenter.state());
+        presenter.detach();
+        gateway.reconnect.run();
+        assertTrue(presenter.messages().isEmpty());
+    }
+
+    @Test void delayedHistoryCannotReplaceNewConversationAndCursorUsesTimeThenId() {
+        FakeGateway gateway = new FakeGateway();
+        var pending = new CompletableFuture<List<ChatMessageView>>();
+        gateway.historyResults.add(pending);
+        ConversationPresenter presenter = new ConversationPresenter(gateway,Runnable::run,()->1L);
+        presenter.openConversation(7);
+        gateway.historyResults.add(Completed(List.of(
+            new ChatMessageView(90L,"a",42,2,"earlier",at(1),DeliveryState.SENT),
+            new ChatMessageView(10L,"b",42,2,"later",at(2),DeliveryState.SENT))));
+        presenter.openConversation(42);
+        pending.complete(List.of(message(999,"stale",7)));
+        presenter.loadOlder();
+        assertEquals(90L,gateway.historyCalls.getLast().beforeMessageId());
+        assertEquals(2,presenter.messages().size());
+    }
+
+    @Test void differentSendersMayReuseClientKeyAndHistoryConfirmsFailedSend() {
+        FakeGateway gateway = new FakeGateway();
+        ConversationPresenter presenter = new ConversationPresenter(gateway,Runnable::run,()->1L);
+        presenter.openConversation(42);
+        presenter.send("hello");
+        String key=gateway.sendCalls.getFirst().clientMessageId();
+        gateway.push(new ChatMessageView(1L,key,42,2,"other",at(1),DeliveryState.SENT));
+        assertEquals(2,presenter.messages().size());
+        gateway.push(new ChatMessageView(2L,key,42,1,"hello",at(2),DeliveryState.SENT));
+        gateway.completeSend(null,new IllegalStateException("ack lost"));
+        assertTrue(presenter.messages().stream().allMatch(row->row.state()==DeliveryState.SENT));
+    }
+
     private static final class FakeGateway implements ChatGateway {
+        private Runnable reconnect = () -> {};
+        private final Deque<CompletableFuture<List<ChatMessageView>>> syncResults = new ArrayDeque<>();
+        private final List<Long> syncCursors = new ArrayList<>();
+        @Override public AutoCloseable onReconnect(Runnable listener) { reconnect=listener; return () -> {}; }
+        @Override public CompletableFuture<List<ChatMessageView>> sync(long id,Long after,int limit) {
+            syncCursors.add(after==null ? 0L : after);
+            return syncResults.isEmpty() ? Completed(List.of()) : syncResults.remove();
+        }
         private final Deque<CompletableFuture<SendAck>> sendResults = new ArrayDeque<>();
         private final Map<String, CompletableFuture<SendAck>> pendingSends = new LinkedHashMap<>();
         private final Deque<CompletableFuture<List<ChatMessageView>>> historyResults = new ArrayDeque<>();

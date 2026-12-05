@@ -102,3 +102,8 @@ python .github/scripts/verify_database.py --keep-databases
 Log và SHA-256 các file SQL nằm trong `target/data01-evidence/`.
 Trong PostgreSQL thật, cần dùng thêm ca âm để chứng minh constraint từ chối dữ liệu.
 Tester ghi trạng thái độc lập theo QA-00. Báo cáo developer dùng để bàn giao review.
+
+## CHAT-01
+
+DB đã có migrations 001–004 chạy thêm `migrations/005_direct_message_idempotency.sql`.
+Schema mới đã bao gồm cột và unique index này. Hướng dẫn: [CHAT-01](../docs/chat-01.md).

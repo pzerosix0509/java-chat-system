@@ -179,6 +179,16 @@ public class MainLayoutController {
         }));
     }
 
+    private void openDirect(long userId) {
+        var transport = session.transport();
+        if (transport == null) return;
+        new com.chatapp.user.service.ChatService(transport).open(userId).whenComplete((id, error) -> Platform.runLater(() -> {
+            if (detached || session.transport() != transport) return;
+            if (error != null) statusLabel.setText(AuthFailure.message(error));
+            else showRoute(UserRoute.CHAT, id);
+        }));
+    }
+
     private void showRoute(UserRoute route) {
         showRoute(route, null);
     }
@@ -200,7 +210,10 @@ public class MainLayoutController {
             Parent page = loader.load();
             if (chat != null) chat.close();
             chat = loader.getController() instanceof ChatController controller ? controller : null;
-            if (chat != null) chat.navigateWithinShell(this::navigateRoute);
+            if (chat != null) {
+                chat.navigateWithinShell(this::navigateRoute);
+                if (context instanceof Long id) chat.openConversation(id);
+            }
             contentHost.getChildren().setAll(page);
             currentRoute = route;
             statusLabel.setText("");
@@ -210,14 +223,17 @@ public class MainLayoutController {
                 ));
             }
             if (loader.getController() instanceof SearchUsersController searchUsersController) {
+                searchUsersController.setOpenChat(this::openDirect);
                 searchUsersController.setCreateGroup(username -> showRoute(UserRoute.CREATE_GROUP, username));
                 searchUsersController.onShow();
             }
             if (loader.getController() instanceof FriendsController friendsController) {
+                friendsController.setOpenChat(this::openDirect);
                 friendsController.setCreateGroup(username -> showRoute(UserRoute.CREATE_GROUP, username));
                 friendsController.onShow();
             }
             if (loader.getController() instanceof OnlineFriendsController onlineFriendsController) {
+                onlineFriendsController.setOpenChat(this::openDirect);
                 onlineFriendsController.setCreateGroup(username -> showRoute(UserRoute.CREATE_GROUP, username));
                 onlineFriendsController.onShow();
             }
