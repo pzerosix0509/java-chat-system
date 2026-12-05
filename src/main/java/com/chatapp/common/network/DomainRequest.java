@@ -3,7 +3,7 @@ package com.chatapp.common.network;
 /** Reserved v1 request types and wire payloads. Services register handlers separately. */
 public enum DomainRequest {
     AUTH_LOGIN(Login.class), AUTH_REGISTER(Register.class), AUTH_LOGOUT(Logout.class), AUTH_PROFILE_GET(ProfileGet.class), AUTH_PROFILE_UPDATE(ProfileUpdateRequest.class),
-    USER_GET(UserId.class), FRIEND_REQUEST(UserId.class), BLOCK_ADD(UserId.class),
+    USER_GET(UserId.class), USER_SEARCH(SearchUsers.class), FRIEND_REQUEST(UserId.class), BLOCK_ADD(UserId.class),
     AUTH_PASSWORD_CHANGE(PasswordChange.class),
     AUTH_RESET_REQUEST(ResetRequest.class), AUTH_RESET_CONFIRM(ResetConfirm.class),
     CHAT_SEND(Send.class), CHAT_HISTORY(History.class),
@@ -27,6 +27,7 @@ public enum DomainRequest {
     public record ProfileGet() {}
     public record ProfileUpdateRequest(String fullName, String address, String birthDate, String gender, String email) {}
     public record UserId(long userId) {}
+    public record SearchUsers(String keyword, int page, int pageSize) {}
     public record Send(long conversationId, String clientMessageId, String text) {}
     public record History(long conversationId, Long beforeMessageId, int limit) {}
     public record GroupId(long conversationId) {}

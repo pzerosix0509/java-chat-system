@@ -197,6 +197,9 @@ public class MainLayoutController {
                         groupMode ? UserRoute.GROUPS : UserRoute.CHAT
                 ));
             }
+            if (loader.getController() instanceof SearchUsersController searchUsersController) {
+                searchUsersController.onShow();
+            }
         } catch (IOException exception) {
             statusLabel.setText("Không thể mở màn hình: " + exception.getMessage());
         }
