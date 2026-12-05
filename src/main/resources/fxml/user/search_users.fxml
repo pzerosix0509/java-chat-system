@@ -16,7 +16,14 @@
     <Label text="Tìm theo tên đăng nhập hoặc họ tên. Người đã block bạn sẽ không xuất hiện." wrapText="true"/>
     <HBox spacing="10"><TextField fx:id="searchField" promptText="Tên đăng nhập hoặc họ tên" HBox.hgrow="ALWAYS"/><Button fx:id="searchButton" text="Tìm kiếm" onAction="#handleSearch"/><Button fx:id="clearButton" text="Xóa bộ lọc" onAction="#handleClear"/></HBox>
     <Label fx:id="statusLabel" wrapText="true" />
-    <TableView fx:id="usersTable" VBox.vgrow="ALWAYS"><columns><TableColumn fx:id="usernameColumn" text="Tên đăng nhập" prefWidth="180"/><TableColumn fx:id="fullNameColumn" text="Họ tên" prefWidth="220"/></columns><placeholder><Label text="Chưa có kết quả tìm kiếm"/></placeholder></TableView>
-    <HBox alignment="CENTER_LEFT" spacing="10"><Button fx:id="previousPageButton" text="Trang trước" onAction="#handlePreviousPage"/><Button fx:id="nextPageButton" text="Trang sau" onAction="#handleNextPage"/><Label fx:id="pageLabel" HBox.hgrow="ALWAYS"/><Button text="Gửi yêu cầu kết bạn"/><Button text="Mở chat"/><Button text="Tạo nhóm với người này"/><Button fx:id="blockButton" text="Block" onAction="#handleBlock"/></HBox>
+    <TableView fx:id="usersTable" VBox.vgrow="ALWAYS">
+        <columns>
+            <TableColumn fx:id="usernameColumn" text="Tên đăng nhập" prefWidth="180"/>
+            <TableColumn fx:id="fullNameColumn" text="Họ tên" prefWidth="260"/>
+            <TableColumn fx:id="statusColumn" text="Trạng thái" prefWidth="160"/>
+        </columns>
+        <placeholder><Label text="Chưa có kết quả tìm kiếm"/></placeholder>
+    </TableView>
+    <HBox alignment="CENTER_LEFT" spacing="10"><Button fx:id="previousPageButton" text="Trang trước" onAction="#handlePreviousPage"/><Button fx:id="nextPageButton" text="Trang sau" onAction="#handleNextPage"/><Label fx:id="pageLabel" HBox.hgrow="ALWAYS"/><Button text="Gửi yêu cầu kết bạn" onAction="#handleRequestFriend"/><Button text="Mở chat" onAction="#handleChat"/><Button text="Tạo nhóm với người này" onAction="#handleCreateGroup"/><Button fx:id="blockButton" text="Block" onAction="#handleBlock"/></HBox>
     <stylesheets><URL value="@../../css/common.css"/><URL value="@../../css/user.css"/><URL value="@../../css/chat.css"/></stylesheets>
 </VBox>

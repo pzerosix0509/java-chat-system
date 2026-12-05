@@ -43,6 +43,7 @@ public final class AccountAuthService {
             .put("userId", sessions.bind(peer, text(payload, "sessionToken"))));
         router.register("HEARTBEAT", (payload, peer) -> Protocol.object());
         router.registerPublic("PRESENCE_LIST", (payload, peer) -> sessions.onlineFriends(sessions.authorize(peer, false)));
+        router.registerPublic("FRIENDS_LIST", (payload, peer) -> sessions.friends(sessions.authorize(peer, false)));
         router.registerPublic(DomainRequest.AUTH_LOGOUT.name(), (payload, events) -> {
             String token = text(payload, "sessionToken");
             sessions.loggedOut(useSession(token, true), token, events);

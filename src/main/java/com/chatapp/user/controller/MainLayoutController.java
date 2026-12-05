@@ -1,6 +1,5 @@
 package com.chatapp.user.controller;
 
-import com.chatapp.common.network.Protocol;
 import java.util.ArrayList;
 import java.util.List;
 import java.io.IOException;
@@ -42,6 +41,7 @@ public class MainLayoutController {
     private ChatController chat;
     private boolean detached;
     private final List<AutoCloseable> subscriptions = new ArrayList<>();
+    private AutoCloseable pageLifecycle;
 
     @FXML
     private void initialize() {
@@ -64,7 +64,7 @@ public class MainLayoutController {
                 if (detached || loggingOut || session.transport() != transport) return;
                 statusLabel.setText(state.message());
                 switch (state) {
-                    case ONLINE -> refreshFriends();
+                    case ONLINE -> { }
                     case RECONNECTING -> { }
                     default -> {
                         Stage stage = (Stage) statusLabel.getScene().getWindow();
@@ -76,10 +76,6 @@ public class MainLayoutController {
                     }
                 }
             })));
-            subscriptions.add(transport.onEvent(event -> {
-                if ("PRESENCE_CHANGED".equals(event.path("event").asText()))
-                    Platform.runLater(this::refreshFriends);
-            }));
         }
         showRoute(groupMode ? UserRoute.GROUPS : UserRoute.CHAT);
     }
@@ -188,6 +184,10 @@ public class MainLayoutController {
             return;
         }
         try {
+            if (pageLifecycle != null) {
+                try { pageLifecycle.close(); } catch (Exception ignored) { }
+                pageLifecycle = null;
+            }
             FXMLLoader loader = UserNavigator.createLoader(route.getFxmlPath());
             Parent page = loader.load();
             if (chat != null) chat.close();
@@ -195,7 +195,6 @@ public class MainLayoutController {
             if (chat != null) chat.navigateWithinShell(this::showRoute);
             contentHost.getChildren().setAll(page);
             currentRoute = route;
-            refreshFriends();
             statusLabel.setText("");
             if (loader.getController() instanceof ProfileController profileController) {
                 profileController.onShow(() -> showRoute(
@@ -205,6 +204,13 @@ public class MainLayoutController {
             if (loader.getController() instanceof SearchUsersController searchUsersController) {
                 searchUsersController.onShow();
             }
+            if (loader.getController() instanceof FriendsController friendsController) {
+                friendsController.onShow();
+            }
+            if (loader.getController() instanceof OnlineFriendsController onlineFriendsController) {
+                onlineFriendsController.onShow();
+            }
+            if (loader.getController() instanceof AutoCloseable closeable) pageLifecycle = closeable;
             if (loader.getController() instanceof BlockedUsersController blockedUsersController) {
                 blockedUsersController.onShow();
             }
@@ -221,27 +227,15 @@ public class MainLayoutController {
         }
         subscriptions.clear();
         if (chat != null) chat.close();
+        if (pageLifecycle != null) {
+            try { pageLifecycle.close(); } catch (Exception ignored) { }
+            pageLifecycle = null;
+        }
         if (sessionListener != null) {
             session.removeListener(sessionListener);
             sessionListener = null;
         }
         gateway.close();
-    }
-
-    private long presenceRequest;
-    private void refreshFriends() {
-        if (detached || currentRoute != UserRoute.FRIENDS || session.transport() == null) return;
-        long version = ++presenceRequest;
-        session.transport().request("PRESENCE_LIST", Protocol.object())
-            .whenCompleteAsync((reply, error) -> {
-                if (detached || currentRoute != UserRoute.FRIENDS || version != presenceRequest) return;
-                Label list = (Label) contentHost.lookup("#onlineFriends");
-                if (list == null) return;
-                if (error != null) { list.setText("Không thể tải trạng thái bạn bè."); return; }
-                var names = new ArrayList<String>();
-                reply.at("/result/onlineFriends").forEach(friend -> names.add(friend.path("username").asText()));
-                list.setText(names.isEmpty() ? "Chưa có bạn bè online." : "Đang online: " + String.join(", ", names));
-            }, Platform::runLater);
     }
 
     private void showLogin() {

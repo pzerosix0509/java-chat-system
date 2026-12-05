@@ -8,6 +8,8 @@ import com.chatapp.user.service.BlockService;
 import com.chatapp.user.session.UserSession;
 import com.chatapp.user.UserApp;
 import java.util.concurrent.CompletionException;
+import java.util.Set;
+import java.util.HashSet;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
@@ -20,7 +22,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.Alert;
 
 /** JavaFX screen for searching users through the authenticated session. */
-public class SearchUsersController {
+public class SearchUsersController implements AutoCloseable {
     private static final int PAGE_SIZE = 27;
 
     @FXML private TextField searchField;
@@ -34,10 +36,14 @@ public class SearchUsersController {
     @FXML private TableView<SearchService.UserResult> usersTable;
     @FXML private TableColumn<SearchService.UserResult, String> usernameColumn;
     @FXML private TableColumn<SearchService.UserResult, String> fullNameColumn;
+    @FXML private TableColumn<SearchService.UserResult, String> statusColumn;
 
     private final UserSession session = UserSession.instance();
     private SearchService search;
     private BlockService blocks;
+    private com.chatapp.user.service.PresenceService presence;
+    private AutoCloseable presenceSubscription;
+    private Set<Long> onlineFriendIds = Set.of();
     private String keyword = "";
     private int page;
     private long requestVersion;
@@ -49,6 +55,8 @@ public class SearchUsersController {
                 new ReadOnlyStringWrapper("@" + cell.getValue().username()));
         fullNameColumn.setCellValueFactory(cell ->
                 new ReadOnlyStringWrapper(cell.getValue().fullName()));
+        statusColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                onlineFriendIds.contains(cell.getValue().userId()) ? "Online" : "Offline"));
         previousPageButton.setDisable(true);
         nextPageButton.setDisable(true);
         blockButton.setDisable(true);
@@ -66,10 +74,17 @@ public class SearchUsersController {
             return;
         }
         search = new SearchService(transport);
+        presence = new com.chatapp.user.service.PresenceService(transport);
         blocks = UserApp.instance() == null
                 ? new BlockService(transport)
                 : UserApp.instance().blockService();
         statusLabel.setText("");
+        if (presenceSubscription == null) {
+            presenceSubscription = transport.onEvent(event -> {
+                if ("PRESENCE_CHANGED".equals(event.path("event").asText())) Platform.runLater(this::refreshPresence);
+            });
+        }
+        refreshPresence();
         searchField.requestFocus();
     }
 
@@ -137,6 +152,31 @@ public class SearchUsersController {
         });
     }
 
+    @FXML
+    private void handleRequestFriend() {
+        var selected = usersTable.getSelectionModel().getSelectedItem();
+        statusLabel.setText(selected == null
+                ? "Hãy chọn một người dùng trước."
+                : "Yêu cầu kết bạn với @" + selected.username()
+                        + " sẽ được nối khi SOCIAL-02 (#18) sẵn sàng.");
+    }
+
+    @FXML
+    private void handleChat() {
+        var selected = usersTable.getSelectionModel().getSelectedItem();
+        statusLabel.setText(selected == null
+                ? "Hãy chọn một người dùng để mở chat."
+                : "Chat với @" + selected.username() + " sẽ được nối với USER-02/CHAT-01 khi server chat sẵn sàng.");
+    }
+
+    @FXML
+    private void handleCreateGroup() {
+        var selected = usersTable.getSelectionModel().getSelectedItem();
+        statusLabel.setText(selected == null
+                ? "Hãy chọn một người dùng để thêm vào nhóm."
+                : "Đã chọn @" + selected.username() + ". Chọn người tạo nhóm sẽ được nối với GROUP-01 (#22) khi sẵn sàng.");
+    }
+
     private void requestPage() {
         if (search == null) {
             onShow();
@@ -160,6 +200,7 @@ public class SearchUsersController {
             }
 
             usersTable.setItems(FXCollections.observableArrayList(result.users()));
+            usersTable.refresh();
             blockButton.setDisable(usersTable.getSelectionModel().getSelectedItem() == null);
             hasNext = result.hasNext();
             pageLabel.setText("Trang " + (result.page() + 1)
@@ -176,6 +217,23 @@ public class SearchUsersController {
         previousPageButton.setDisable(loading || page == 0);
         nextPageButton.setDisable(loading || !hasNext);
         statusLabel.setText(loading ? "Đang tìm kiếm…" : statusLabel.getText());
+    }
+
+    private void refreshPresence() {
+        if (presence == null) return;
+        presence.onlineFriendIds().whenCompleteAsync((ids, failure) -> {
+            if (failure == null) {
+                onlineFriendIds = new HashSet<>(ids);
+                usersTable.refresh();
+            }
+        }, Platform::runLater);
+    }
+
+    @Override public void close() {
+        if (presenceSubscription != null) {
+            try { presenceSubscription.close(); } catch (Exception ignored) { }
+            presenceSubscription = null;
+        }
     }
 
     private static Throwable unwrap(Throwable failure) {
