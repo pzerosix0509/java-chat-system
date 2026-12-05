@@ -110,6 +110,11 @@ public class MainLayoutController {
     }
 
     @FXML
+    private void handleBlockedUsers() {
+        showRoute(UserRoute.BLOCKED_USERS);
+    }
+
+    @FXML
     private void handleFriendRequests() {
         showRoute(UserRoute.FRIEND_REQUESTS);
     }
@@ -199,6 +204,9 @@ public class MainLayoutController {
             }
             if (loader.getController() instanceof SearchUsersController searchUsersController) {
                 searchUsersController.onShow();
+            }
+            if (loader.getController() instanceof BlockedUsersController blockedUsersController) {
+                blockedUsersController.onShow();
             }
         } catch (IOException exception) {
             statusLabel.setText("Không thể mở màn hình: " + exception.getMessage());

@@ -4,7 +4,9 @@ import com.chatapp.common.network.HeartbeatTask;
 import com.chatapp.user.auth.AuthFailure;
 import com.chatapp.user.auth.AuthResult;
 import com.chatapp.user.service.SearchService;
+import com.chatapp.user.service.BlockService;
 import com.chatapp.user.session.UserSession;
+import com.chatapp.user.UserApp;
 import java.util.concurrent.CompletionException;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyStringWrapper;
@@ -15,6 +17,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Alert;
 
 /** JavaFX screen for searching users through the authenticated session. */
 public class SearchUsersController {
@@ -25,6 +28,7 @@ public class SearchUsersController {
     @FXML private Button clearButton;
     @FXML private Button previousPageButton;
     @FXML private Button nextPageButton;
+    @FXML private Button blockButton;
     @FXML private Label statusLabel;
     @FXML private Label pageLabel;
     @FXML private TableView<SearchService.UserResult> usersTable;
@@ -33,6 +37,7 @@ public class SearchUsersController {
 
     private final UserSession session = UserSession.instance();
     private SearchService search;
+    private BlockService blocks;
     private String keyword = "";
     private int page;
     private long requestVersion;
@@ -46,7 +51,10 @@ public class SearchUsersController {
                 new ReadOnlyStringWrapper(cell.getValue().fullName()));
         previousPageButton.setDisable(true);
         nextPageButton.setDisable(true);
+        blockButton.setDisable(true);
         pageLabel.setText("");
+        usersTable.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) ->
+                blockButton.setDisable(newValue == null));
     }
 
     /** Called by MainLayoutController after this route is loaded. */
@@ -58,6 +66,9 @@ public class SearchUsersController {
             return;
         }
         search = new SearchService(transport);
+        blocks = UserApp.instance() == null
+                ? new BlockService(transport)
+                : UserApp.instance().blockService();
         statusLabel.setText("");
         searchField.requestFocus();
     }
@@ -103,6 +114,29 @@ public class SearchUsersController {
         }
     }
 
+    @FXML
+    private void handleBlock() {
+        SearchService.UserResult selected = usersTable.getSelectionModel().getSelectedItem();
+        if (selected == null || blocks == null) return;
+
+        Alert confirmation = new Alert(Alert.AlertType.CONFIRMATION);
+        confirmation.setTitle("Block người dùng");
+        confirmation.setHeaderText("Block @" + selected.username() + "?");
+        confirmation.setContentText("Người dùng này sẽ không còn xuất hiện trong kết quả tìm kiếm của bạn.");
+        confirmation.showAndWait().filter(button -> button == javafx.scene.control.ButtonType.OK).ifPresent(button -> {
+            blockButton.setDisable(true);
+            statusLabel.setText("Đang block…");
+            blocks.blockUser(selected.userId()).whenCompleteAsync((ignored, failure) -> {
+                if (failure != null) {
+                    blockButton.setDisable(false);
+                    statusLabel.setText(AuthFailure.message(failure));
+                    return;
+                }
+                requestPage();
+            }, Platform::runLater);
+        });
+    }
+
     private void requestPage() {
         if (search == null) {
             onShow();
@@ -126,6 +160,7 @@ public class SearchUsersController {
             }
 
             usersTable.setItems(FXCollections.observableArrayList(result.users()));
+            blockButton.setDisable(usersTable.getSelectionModel().getSelectedItem() == null);
             hasNext = result.hasNext();
             pageLabel.setText("Trang " + (result.page() + 1)
                     + " · " + result.users().size() + "/" + result.total());

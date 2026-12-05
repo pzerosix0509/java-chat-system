@@ -50,6 +50,7 @@ public enum UserRoute {
         "MyBrand - Đổi mật khẩu"
     ),
     SEARCH_USERS("/fxml/user/search_users.fxml", "MyBrand - Tìm người"),
+    BLOCKED_USERS("/fxml/user/blocked_users.fxml", "MyBrand - Người đã block"),
     FRIEND_REQUESTS("/fxml/user/friend_requests.fxml", "MyBrand - Lời mời kết bạn"),
     ONLINE_FRIENDS("/fxml/user/online_friends.fxml", "MyBrand - Bạn bè online"),
     CHAT_SEARCH("/fxml/user/chat_search.fxml", "MyBrand - Tìm kiếm tin nhắn"),

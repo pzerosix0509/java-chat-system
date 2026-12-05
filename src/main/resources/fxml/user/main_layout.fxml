@@ -29,6 +29,7 @@
                         <Button text="Bạn bè" onAction="#handleFriends" />
                         <Button text="Nhóm" onAction="#handleGroups" />
                         <Button text="Tìm người" onAction="#handleSearchUsers" />
+                        <Button text="Đã block" onAction="#handleBlockedUsers" />
                         <Button text="Yêu cầu" onAction="#handleFriendRequests" />
                         <Button text="Online" onAction="#handleOnlineFriends" />
                         <Button text="Công cụ" onAction="#handleTools" />

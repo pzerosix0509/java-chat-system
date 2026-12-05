@@ -3,7 +3,8 @@ package com.chatapp.common.network;
 /** Reserved v1 request types and wire payloads. Services register handlers separately. */
 public enum DomainRequest {
     AUTH_LOGIN(Login.class), AUTH_REGISTER(Register.class), AUTH_LOGOUT(Logout.class), AUTH_PROFILE_GET(ProfileGet.class), AUTH_PROFILE_UPDATE(ProfileUpdateRequest.class),
-    USER_GET(UserId.class), USER_SEARCH(SearchUsers.class), FRIEND_REQUEST(UserId.class), BLOCK_ADD(UserId.class),
+    USER_GET(UserId.class), USER_SEARCH(SearchUsers.class), FRIEND_REQUEST(UserId.class),
+    BLOCK_ADD(UserId.class), BLOCK_REMOVE(UserId.class), BLOCK_LIST(ProfileGet.class),
     AUTH_PASSWORD_CHANGE(PasswordChange.class),
     AUTH_RESET_REQUEST(ResetRequest.class), AUTH_RESET_CONFIRM(ResetConfirm.class),
     CHAT_SEND(Send.class), CHAT_HISTORY(History.class),
