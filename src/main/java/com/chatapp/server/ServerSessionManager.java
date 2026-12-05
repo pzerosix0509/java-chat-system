@@ -231,6 +231,24 @@ final class ServerSessionManager implements AutoCloseable {
         });
     }
 
+    void chatMessage(long user, com.chatapp.user.repository.MessageDao.Row row, ChatService chat) {
+        if (notifications.isShutdown()) return;
+        try {
+            notifications.execute(() -> {
+                Binding recipient;
+                synchronized (this) { recipient = users.get(user); }
+                if (recipient == null) return; // Offline recipients recover from PostgreSQL.
+                try {
+                    authorize(recipient.peer, false);
+                    chat.checkAccess(user, SessionCredential.key(recipient.token), row.conversationId());
+                    recipient.peer.send("CHAT_MESSAGE", DirectMessageHandler.packet(row));
+                } catch (IOException | SQLException ignored) {
+                    // Delivery is best effort; never undo a committed message or fail its ACK.
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { /* Server stopping. */ }
+    }
+
     private void retire(Events peer, String reason) {
         // Control messages must not wait behind slow presence broadcasts.
         retiring.add(peer);

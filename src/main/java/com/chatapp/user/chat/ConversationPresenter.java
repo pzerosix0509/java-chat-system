@@ -55,6 +55,8 @@ public final class ConversationPresenter {
     private volatile boolean loadingPage;
     private volatile AutoCloseable subscription;
     private volatile int lastAddedCount;
+    private long generation;
+    private AutoCloseable reconnectSubscription;
     private Long pendingJump;
     private CompletableFuture<Integer> jumpFuture;
 
@@ -112,7 +114,11 @@ public final class ConversationPresenter {
         conversationId = nextConversationId;
         setState(State.LOADING, null);
         try {
-            subscription = gateway.onMessage(this::acceptRemote);
+            long opened = generation;
+            subscription = gateway.onMessage(message -> uiExecutor.accept(() -> {
+                if (opened == generation) acceptRemote(message);
+            }));
+            reconnectSubscription = gateway.onReconnect(() -> uiExecutor.accept(() -> syncPage(null, opened)));
         } catch (RuntimeException failure) {
             fail(failure);
             return;
@@ -122,9 +128,15 @@ public final class ConversationPresenter {
 
     /** Sends one composer value; blank input and inputs over the limit are rejected. */
     public void send(String rawText) {
+        if (rawText != null && rawText.strip().length() > MAX_MESSAGE_LENGTH) {
+            error = "Tin nhắn tối đa 4000 ký tự.";
+            publish(Event.ERROR, error);
+            return;
+        }
         String text = ChatMessageView.normalize(rawText, MAX_MESSAGE_LENGTH);
         if (text.isEmpty()) {
-            publish(Event.ERROR, "Nhập nội dung tin nhắn trước khi gửi.");
+            error = "Nhập nội dung tin nhắn trước khi gửi.";
+            publish(Event.ERROR, error);
             return;
         }
         if (conversationId <= 0) {
@@ -176,9 +188,10 @@ public final class ConversationPresenter {
             fail(new IllegalStateException("Server không trả về lịch sử."));
             return;
         }
-        future.whenComplete((page, failure) ->
-            uiExecutor.accept(() -> completePage(page, failure))
-        );
+        long requested = generation;
+        future.whenComplete((page, failure) -> uiExecutor.accept(() -> {
+            if (requested == generation) completePage(page, failure);
+        }));
     }
 
     /**
@@ -205,6 +218,11 @@ public final class ConversationPresenter {
 
     /** Detaches the event subscription and clears the current conversation. */
     public void detach() {
+        generation++;
+        if (reconnectSubscription != null) {
+            try { reconnectSubscription.close(); } catch (Exception ignored) { }
+            reconnectSubscription = null;
+        }
         AutoCloseable oldSubscription = subscription;
         subscription = null;
         if (oldSubscription != null) {
@@ -230,23 +248,35 @@ public final class ConversationPresenter {
         publish(Event.STATE, null);
     }
 
+    private void syncPage(Long after, long opened) {
+        if (opened != generation || conversationId <= 0) return;
+        gateway.sync(conversationId, after, 100).whenComplete((page, failure) -> uiExecutor.accept(() -> {
+            if (opened != generation) return;
+            if (failure != null) { fail(failure); return; }
+            page.forEach(this::acceptRemote);
+            if (!page.isEmpty()) syncPage(page.getLast().messageId(), opened);
+            else setState(State.READY, null);
+        }));
+    }
+
     private void submitSend(ChatMessageView message) {
+        long requested = generation;
         CompletableFuture<ChatGateway.SendAck> future;
         try {
             future = gateway.send(
                 message.clientMessageId(), message.conversationId(), message.text()
             );
         } catch (RuntimeException failure) {
-            uiExecutor.accept(() -> completeSend(message.clientMessageId(), null, failure));
+            uiExecutor.accept(() -> { if (requested == generation) completeSend(message.clientMessageId(), null, failure); });
             return;
         }
         if (future == null) {
-            uiExecutor.accept(() -> completeSend(message.clientMessageId(), null,
-                new IllegalStateException("Server không trả về kết quả gửi tin.")));
+            uiExecutor.accept(() -> { if (requested == generation) completeSend(message.clientMessageId(), null,
+                new IllegalStateException("Server không trả về kết quả gửi tin.")); });
             return;
         }
         future.whenComplete((ack, failure) ->
-            uiExecutor.accept(() -> completeSend(message.clientMessageId(), ack, failure))
+            uiExecutor.accept(() -> { if (requested == generation) completeSend(message.clientMessageId(), ack, failure); })
         );
     }
 
@@ -255,7 +285,7 @@ public final class ConversationPresenter {
         if (failure != null || ack == null) {
             String message = failure == null
                 ? "Server không trả về kết quả gửi tin." : messageOf(failure);
-            if (existing != null) {
+            if (existing != null && existing.state() != DeliveryState.SENT) {
                 replace(existing, existing.withState(DeliveryState.FAILED));
             }
             error = message;
@@ -311,9 +341,12 @@ public final class ConversationPresenter {
                 if (candidate.conversationId() != conversationId) {
                     continue;
                 }
-                if (indexOfSame(candidate) < 0) {
+                int existingIndex = indexOfSame(candidate);
+                if (existingIndex < 0) {
                     messages.add(candidate);
                     added++;
+                } else {
+                    messages.set(existingIndex, candidate);
                 }
                 rememberServerId(candidate.messageId());
             }
@@ -344,7 +377,8 @@ public final class ConversationPresenter {
         if (messageId == null || messageId <= 0) {
             return;
         }
-        cursor = cursor == null ? messageId : Math.min(cursor, messageId);
+        cursor = messages.stream().filter(row -> row.messageId() != null)
+                .min(ORDER).map(ChatMessageView::messageId).orElse(null);
     }
 
     private void fail(Throwable failure) {
@@ -367,7 +401,7 @@ public final class ConversationPresenter {
             return null;
         }
         return messages.stream()
-            .filter(view -> clientMessageId.equals(view.clientMessageId()))
+            .filter(view -> view.senderId() == currentUserId.getAsLong() && clientMessageId.equals(view.clientMessageId()))
             .findFirst()
             .orElse(null);
     }
@@ -398,6 +432,7 @@ public final class ConversationPresenter {
         } else {
             messages.add(next);
         }
+        messages.sort(ORDER);
     }
 
     private static String messageOf(Throwable failure) {

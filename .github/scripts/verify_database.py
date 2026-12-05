@@ -74,6 +74,7 @@ def legacy_rows(database):
     rows = fingerprint(database)
     for table, added in [('users', ['public_key', 'public_key_algorithm']),
                          ('user_sessions', ['login_role']),
+                         ('messages', ['client_message_id']),
                          ('direct_conversations', ['conversation_type']),
                          ('chat_groups', ['conversation_type'])]:
         values = json.loads(rows[table])
@@ -265,7 +266,7 @@ try:
           (SELECT count(*) FROM pg_indexes WHERE schemaname='public') || ',' ||
           (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
               WHERE c.relnamespace='public'::regnamespace AND NOT t.tgisinternal)
-    """), '33,29,60,4'))
+    """), '33,29,61,4'))
     for table in ['conversations', 'chat_groups']:
         record('TC-DATA-020 updated_at trigger ' + table, lambda t=table: assert_equal(psql(fresh, sql=f"""
             BEGIN;

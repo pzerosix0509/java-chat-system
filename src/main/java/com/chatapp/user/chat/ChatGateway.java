@@ -37,6 +37,13 @@ public interface ChatGateway extends AutoCloseable {
         long conversationId, Long beforeMessageId, int limit
     );
 
+    /** Forward DB catch-up; production transport implements CHAT_SYNC. */
+    default CompletableFuture<List<ChatMessageView>> sync(long conversationId, Long afterMessageId, int limit) {
+        return CompletableFuture.completedFuture(List.of());
+    }
+
+    default AutoCloseable onReconnect(Runnable listener) { return () -> {}; }
+
     /** Registers a listener for pushed CHAT_MESSAGE events on the current session. */
     AutoCloseable onMessage(Consumer<ChatMessageView> listener);
 

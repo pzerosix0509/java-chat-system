@@ -103,6 +103,28 @@ class ChatClientChatGatewayTest {
         assertTrue(message.sameMessage(message));
     }
 
+    @Test void failuresHaveUsefulMessagesWithoutLeakingTransportDetails() {
+        var remote=new com.chatapp.common.network.Protocol.Failure("FORBIDDEN","Không có quyền.");
+        assertEquals("Không có quyền.",ChatClientChatGateway.failureMessage(new java.util.concurrent.CompletionException(remote)));
+        assertEquals("Server không phản hồi kịp thời.",ChatClientChatGateway.failureMessage(new java.util.concurrent.TimeoutException()));
+        assertEquals("Server không phản hồi kịp thời.",ChatClientChatGateway.failureMessage(new java.net.SocketTimeoutException()));
+        assertEquals("Không thể kết nối đến server chat.",ChatClientChatGateway.failureMessage(new java.io.IOException("private endpoint")));
+        assertEquals("Không thể kết nối đến server chat.",ChatClientChatGateway.failureMessage(new java.util.concurrent.CompletionException(null)));
+    }
+
+    @Test void missingSessionAndClosedGatewayCannotSendOrSubscribeToNetwork() throws Exception {
+        com.chatapp.user.session.UserSession.instance().clear();
+        var gateway=new ChatClientChatGateway();
+        gateway.onReconnect(()->{throw new AssertionError();}).close();
+        var first=gateway.onMessage(message->{throw new AssertionError();});
+        gateway.onMessage(message->{throw new AssertionError();}).close();
+        assertThrows(java.util.concurrent.CompletionException.class,()->gateway.send("id",1,"hello").join());
+        first.close();gateway.close();gateway.close();
+        assertThrows(java.util.concurrent.CompletionException.class,()->gateway.history(1,2L,20).join());
+        assertThrows(java.util.concurrent.CompletionException.class,()->gateway.sync(1,null,20).join());
+        assertNull(ChatClientChatGateway.parseMessage(com.chatapp.common.network.Protocol.object(),1).messageId());
+    }
+
     private static JsonNode json(String body) throws Exception {
         return MAPPER.readTree(body);
     }

@@ -43,6 +43,11 @@ public class ChatController {
     @FXML
     private Node groupConversationRow;
 
+    @FXML private ListView<com.chatapp.user.service.ChatService.Conversation> conversationList;
+    private final java.util.List<AutoCloseable> subscriptions = new java.util.ArrayList<>();
+    private boolean closed;
+    private long listVersion;
+    private boolean updatingConversations;
     private final ChatGateway gateway;
     private Consumer<UserRoute> shellNavigation;
 
@@ -82,6 +87,42 @@ public class ChatController {
         sessionListener = this::onSessionChanged;
         UserSession.instance().addListener(sessionListener);
         renderStatus();
+        if (conversationList != null) {
+            conversationList.getSelectionModel().selectedItemProperty().addListener((o, old, next) -> {
+                if (!updatingConversations && next != null) { openConversation(next.conversationId()); peerName.setText("@" + next.username()); }
+            });
+            var transport = UserSession.instance().transport();
+            if (transport != null) {
+                subscriptions.add(transport.onEvent(event -> {
+                    if ("CHAT_MESSAGE".equals(event.path("event").asText())) Platform.runLater(this::refreshConversations);
+                }));
+                subscriptions.add(transport.observe(state -> {
+                    if (state == com.chatapp.common.network.HeartbeatTask.State.ONLINE) Platform.runLater(this::refreshConversations);
+                }));
+            }
+        }
+    }
+
+    @FXML private void loadOlder() { presenter.loadOlder(); }
+
+    @FXML private void refreshConversations() {
+        if (closed || conversationList == null || UserSession.instance().transport() == null) return;
+        long version = ++listVersion;
+        loadConversations(null, new java.util.ArrayList<>(), version);
+    }
+
+    private void loadConversations(Long after, java.util.List<com.chatapp.user.service.ChatService.Conversation> rows, long version) {
+        var service = new com.chatapp.user.service.ChatService(UserSession.instance().transport());
+        service.list(after).whenComplete((page, error) -> Platform.runLater(() -> {
+            if (closed || version != listVersion) return;
+            if (error != null) { conversationStatus.setText(com.chatapp.user.auth.AuthFailure.message(error)); return; }
+            rows.addAll(page);
+            if (page.size() == 100) { loadConversations(page.getLast().conversationId(), rows, version); return; }
+            // Preserve the open presenter while replacing sidebar items.
+            updatingConversations = true;
+            try { conversationList.getItems().setAll(rows); }
+            finally { updatingConversations = false; }
+        }));
     }
 
     @FXML
@@ -110,6 +151,9 @@ public class ChatController {
 
     /** Detach socket listeners when the account changes or the app closes. */
     public void close() {
+        closed = true;
+        for (var subscription : subscriptions) { try { subscription.close(); } catch (Exception ignored) { } }
+        subscriptions.clear();
         if (sessionListener != null) {
             UserSession.instance().removeListener(sessionListener);
             sessionListener = null;
@@ -128,7 +172,8 @@ public class ChatController {
     private void onPresenterEvent(Event event, String message) {
         switch (event) {
             case MESSAGES, HISTORY -> replaceMessages();
-            case STATE, ERROR -> renderStatus();
+            case STATE -> renderStatus();
+            case ERROR -> { replaceMessages(); renderStatus(); }
             default -> { }
         }
     }
@@ -155,7 +200,7 @@ public class ChatController {
             case ERROR -> presenter.error();
         });
         if (sendButton != null) {
-            sendButton.setDisable(presenter.state() == ConversationPresenter.State.LOADING);
+            sendButton.setDisable(presenter.conversationId() <= 0 || presenter.state() == ConversationPresenter.State.LOADING);
         }
     }
 
