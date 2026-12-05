@@ -31,9 +31,12 @@ public final class ServerMain {
             var router = new MessageRouter();
             var accountAuth = new AccountAuthService(database, passwords);
 
-            accountAuth.registerHandlers(router,
+            var sessions = accountAuth.registerHandlers(router,
                 java.time.Duration.ofSeconds(config.server().presenceTimeoutSeconds()), java.time.Clock.systemUTC());
             new UserProfileHandler(accountAuth, database).registerHandlers(router);
+            new SearchHandler(accountAuth, new SearchService(database)).registerHandlers(router);
+            new BlockHandler(accountAuth, new BlockService(database)).registerHandlers(router);
+            new GroupHandler(accountAuth, new GroupService(database), sessions).registerHandlers(router);
             resets.registerHandlers(router);
             listener.bind(new InetSocketAddress(config.server().host(), config.server().port()));
             LOG.info("TCP server listening on {}", listener.getLocalSocketAddress());

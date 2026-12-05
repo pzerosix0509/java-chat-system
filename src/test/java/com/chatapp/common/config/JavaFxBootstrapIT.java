@@ -91,10 +91,14 @@ class JavaFxBootstrapIT {
             assertNotNull(shell.getController());
 
             for (UserRoute route : List.of(
-                UserRoute.CHAT,
-                UserRoute.FRIENDS,
-                UserRoute.GROUPS,
-                UserRoute.PROFILE,
+                 UserRoute.CHAT,
+                 UserRoute.FRIENDS,
+                 UserRoute.ONLINE_FRIENDS,
+                 UserRoute.SEARCH_USERS,
+                 UserRoute.GROUPS,
+                 UserRoute.CREATE_GROUP,
+                 UserRoute.GROUP_SETTINGS,
+                 UserRoute.PROFILE,
                 UserRoute.CHANGE_PASSWORD
             )) {
                 Parent page = UserNavigator.createLoader(route.getFxmlPath()).load();

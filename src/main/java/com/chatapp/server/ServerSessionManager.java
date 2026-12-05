@@ -193,6 +193,44 @@ final class ServerSessionManager implements AutoCloseable {
         return result;
     }
 
+    ObjectNode friends(long user) throws Protocol.Failure {
+        var result = Protocol.object();
+        var list = result.putArray("friends");
+        try {
+            var friends = presence.friends(user);
+            synchronized (this) {
+                friends.forEach(friend -> list.addObject()
+                        .put("userId", friend.userId())
+                        .put("username", friend.username())
+                        .put("fullName", friend.fullName())
+                        .put("online", users.containsKey(friend.userId())));
+            }
+        } catch (SQLException failure) {
+            throw new Protocol.Failure("DATABASE", "Không thể tải danh sách bạn bè.");
+        }
+        return result;
+    }
+
+    void groupChanged(long conversationId, String change, long changedUserId) {
+        if (notifications.isShutdown()) return;
+        notifications.execute(() -> {
+            try {
+                var payload = Protocol.object().put("conversationId", conversationId)
+                        .put("change", change).put("userId", changedUserId);
+                for (long userId : presence.activeGroupMembers(conversationId)) {
+                    Binding recipient;
+                    synchronized (this) { recipient = users.get(userId); }
+                    if (recipient != null) {
+                        try { recipient.peer.send("GROUP_CHANGED", payload); }
+                        catch (IOException ignored) { }
+                    }
+                }
+            } catch (SQLException failure) {
+                LoggerFactory.getLogger(ServerSessionManager.class).warn("Group event lookup failed ({})", failure.getSQLState());
+            }
+        });
+    }
+
     private void retire(Events peer, String reason) {
         // Control messages must not wait behind slow presence broadcasts.
         retiring.add(peer);

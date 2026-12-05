@@ -57,6 +57,15 @@ thay đổi bởi các luồng nghiệp vụ. Các lần seed đồng thời đ�
 transaction advisory lock. Sequence identity có thể tăng dù số dòng giữ nguyên.
 Seed dùng mốc thời gian cố định để kết quả kiểm thử ổn định.
 
+Để kiểm tra tìm kiếm user và phân trang với dữ liệu lớn hơn, chạy thêm seed tùy
+chọn `07_search_test_users.sql`. Script tạo `test_user_001` đến
+`test_user_100`, tất cả có mật khẩu `DemoChat@2026` và role `USER`; có thể chạy
+lại an toàn trên DB demo:
+
+```bash
+psql -h localhost -U chat_app -d chat_app_db -f script/07_search_test_users.sql
+```
+
 ## Nâng cấp DB cũ
 
 Sao lưu DB và dừng server ứng dụng trước khi nâng cấp. Xác định schema nguồn.
