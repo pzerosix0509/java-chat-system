@@ -8,7 +8,9 @@ public enum DomainRequest {
     AUTH_PASSWORD_CHANGE(PasswordChange.class),
     AUTH_RESET_REQUEST(ResetRequest.class), AUTH_RESET_CONFIRM(ResetConfirm.class),
     CHAT_SEND(Send.class), CHAT_HISTORY(History.class),
-    GROUP_MEMBERS(GroupId.class), KEY_GET(KeyVersion.class),
+    GROUP_CREATE(GroupCreate.class), GROUP_LIST(ProfileGet.class), GROUP_RENAME(GroupRename.class),
+    GROUP_ADD_MEMBER(GroupMember.class), GROUP_PROMOTE_MEMBER(GroupMember.class),
+    GROUP_REMOVE_MEMBER(GroupMember.class), GROUP_LEAVE(GroupId.class), GROUP_MEMBERS(GroupId.class), KEY_GET(KeyVersion.class),
     REPORT_CREATE(SpamReport.class), ADMIN_GET_USER(UserId.class), LLM_REWRITE(Rewrite.class);
 
     private final Class<?> payloadType;
@@ -32,6 +34,9 @@ public enum DomainRequest {
     public record Send(long conversationId, String clientMessageId, String text) {}
     public record History(long conversationId, Long beforeMessageId, int limit) {}
     public record GroupId(long conversationId) {}
+    public record GroupCreate(String groupName, java.util.List<String> memberUsernames) {}
+    public record GroupRename(long conversationId, String groupName) {}
+    public record GroupMember(long conversationId, long userId) {}
     public record KeyVersion(long conversationId, int keyVersion) {}
     public record SpamReport(long reportedUserId, Long messageId, String reason) {}
     public record Rewrite(String text) {}

@@ -96,7 +96,9 @@ class JavaFxBootstrapIT {
                  UserRoute.ONLINE_FRIENDS,
                  UserRoute.SEARCH_USERS,
                  UserRoute.GROUPS,
-                UserRoute.PROFILE,
+                 UserRoute.CREATE_GROUP,
+                 UserRoute.GROUP_SETTINGS,
+                 UserRoute.PROFILE,
                 UserRoute.CHANGE_PASSWORD
             )) {
                 Parent page = UserNavigator.createLoader(route.getFxmlPath()).load();

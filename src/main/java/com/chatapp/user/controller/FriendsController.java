@@ -5,6 +5,7 @@ import com.chatapp.user.service.FriendService;
 import com.chatapp.user.session.UserSession;
 import java.util.Locale;
 import java.util.concurrent.CompletionException;
+import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
@@ -36,6 +37,7 @@ public final class FriendsController implements AutoCloseable {
     private FriendService friends;
     private AutoCloseable presenceSubscription;
     private long requestVersion;
+    private Consumer<String> createGroup = username -> { };
 
     @FXML
     private void initialize() {
@@ -74,6 +76,10 @@ public final class FriendsController implements AutoCloseable {
         loadFriends();
     }
 
+    public void setCreateGroup(Consumer<String> createGroup) {
+        this.createGroup = createGroup == null ? username -> { } : createGroup;
+    }
+
     @FXML
     private void handleRefresh() {
         loadFriends();
@@ -90,9 +96,8 @@ public final class FriendsController implements AutoCloseable {
     @FXML
     private void handleCreateGroup() {
         var selected = friendsTable.getSelectionModel().getSelectedItem();
-        statusLabel.setText(selected == null
-                ? "Hãy chọn một người bạn để thêm vào nhóm."
-                : "Đã chọn @" + selected.username() + ". Chọn người tạo nhóm sẽ được nối với GROUP-01 (#22) khi sẵn sàng.");
+        if (selected == null) statusLabel.setText("Hãy chọn một người bạn để thêm vào nhóm.");
+        else createGroup.accept(selected.username());
     }
 
     private void loadFriends() {

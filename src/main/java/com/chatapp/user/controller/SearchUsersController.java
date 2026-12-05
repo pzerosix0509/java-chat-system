@@ -10,6 +10,7 @@ import com.chatapp.user.UserApp;
 import java.util.concurrent.CompletionException;
 import java.util.Set;
 import java.util.HashSet;
+import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
@@ -48,6 +49,7 @@ public class SearchUsersController implements AutoCloseable {
     private int page;
     private long requestVersion;
     private boolean hasNext;
+    private Consumer<String> createGroup = username -> { };
 
     @FXML
     private void initialize() {
@@ -86,6 +88,10 @@ public class SearchUsersController implements AutoCloseable {
         }
         refreshPresence();
         searchField.requestFocus();
+    }
+
+    public void setCreateGroup(Consumer<String> createGroup) {
+        this.createGroup = createGroup == null ? username -> { } : createGroup;
     }
 
     @FXML
@@ -172,9 +178,8 @@ public class SearchUsersController implements AutoCloseable {
     @FXML
     private void handleCreateGroup() {
         var selected = usersTable.getSelectionModel().getSelectedItem();
-        statusLabel.setText(selected == null
-                ? "Hãy chọn một người dùng để thêm vào nhóm."
-                : "Đã chọn @" + selected.username() + ". Chọn người tạo nhóm sẽ được nối với GROUP-01 (#22) khi sẵn sàng.");
+        if (selected == null) statusLabel.setText("Hãy chọn một người dùng để thêm vào nhóm.");
+        else createGroup.accept(selected.username());
     }
 
     private void requestPage() {

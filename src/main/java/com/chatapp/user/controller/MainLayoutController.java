@@ -180,7 +180,15 @@ public class MainLayoutController {
     }
 
     private void showRoute(UserRoute route) {
-        if (route == currentRoute) {
+        showRoute(route, null);
+    }
+
+    private void navigateRoute(UserRoute route) {
+        showRoute(route, null);
+    }
+
+    private void showRoute(UserRoute route, Object context) {
+        if (route == currentRoute && context == null) {
             return;
         }
         try {
@@ -192,7 +200,7 @@ public class MainLayoutController {
             Parent page = loader.load();
             if (chat != null) chat.close();
             chat = loader.getController() instanceof ChatController controller ? controller : null;
-            if (chat != null) chat.navigateWithinShell(this::showRoute);
+            if (chat != null) chat.navigateWithinShell(this::navigateRoute);
             contentHost.getChildren().setAll(page);
             currentRoute = route;
             statusLabel.setText("");
@@ -202,13 +210,30 @@ public class MainLayoutController {
                 ));
             }
             if (loader.getController() instanceof SearchUsersController searchUsersController) {
+                searchUsersController.setCreateGroup(username -> showRoute(UserRoute.CREATE_GROUP, username));
                 searchUsersController.onShow();
             }
             if (loader.getController() instanceof FriendsController friendsController) {
+                friendsController.setCreateGroup(username -> showRoute(UserRoute.CREATE_GROUP, username));
                 friendsController.onShow();
             }
             if (loader.getController() instanceof OnlineFriendsController onlineFriendsController) {
+                onlineFriendsController.setCreateGroup(username -> showRoute(UserRoute.CREATE_GROUP, username));
                 onlineFriendsController.onShow();
+            }
+            if (loader.getController() instanceof GroupListController groupListController) {
+                groupListController.setNavigation(this::navigateRoute);
+                groupListController.setOpenSettings(group -> showRoute(UserRoute.GROUP_SETTINGS, group));
+                groupListController.onShow();
+            }
+            if (loader.getController() instanceof CreateGroupController createGroupController) {
+                createGroupController.setNavigation(this::navigateRoute);
+                if (context instanceof String username) createGroupController.setInitialMember(username);
+                createGroupController.onShow();
+            }
+            if (loader.getController() instanceof GroupSettingsController groupSettingsController) {
+                if (context instanceof com.chatapp.user.service.GroupService.Group group) groupSettingsController.setGroup(group);
+                groupSettingsController.onShow();
             }
             if (loader.getController() instanceof AutoCloseable closeable) pageLifecycle = closeable;
             if (loader.getController() instanceof BlockedUsersController blockedUsersController) {

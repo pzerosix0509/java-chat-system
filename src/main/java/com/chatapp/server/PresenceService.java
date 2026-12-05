@@ -31,6 +31,18 @@ final class PresenceService {
         }
     }
 
+    java.util.List<Long> activeGroupMembers(long conversationId) throws SQLException {
+        try (var conn = db.getConnection(); var q = conn.prepareStatement("""
+            SELECT user_id FROM conversation_members
+             WHERE conversation_id = ? AND left_at IS NULL
+            """)) {
+            q.setLong(1, conversationId);
+            var ids = new java.util.ArrayList<Long>();
+            try (var rows = q.executeQuery()) { while (rows.next()) ids.add(rows.getLong(1)); }
+            return ids;
+        }
+    }
+
     List<Friend> friends(long user) throws SQLException {
         String sql = """
             SELECT u.user_id, u.username, u.full_name
