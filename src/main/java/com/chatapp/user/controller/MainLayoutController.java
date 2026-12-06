@@ -254,6 +254,12 @@ public class MainLayoutController {
             if (loader.getController() instanceof BlockedUsersController blockedUsersController) {
                 blockedUsersController.onShow();
             }
+            if (loader.getController() instanceof SpamReportController spamReportController) {
+                spamReportController.onShow();
+            }
+            if (loader.getController() instanceof LlmAssistController llmAssistController) {
+                llmAssistController.onShow();
+            }
         } catch (IOException exception) {
             statusLabel.setText("Không thể mở màn hình: " + exception.getMessage());
         }

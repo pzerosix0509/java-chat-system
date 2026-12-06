@@ -36,6 +36,8 @@ public final class ServerMain {
             new UserProfileHandler(accountAuth, database).registerHandlers(router);
             new SearchHandler(accountAuth, new SearchService(database)).registerHandlers(router);
             new BlockHandler(accountAuth, new BlockService(database)).registerHandlers(router);
+            new SpamReportHandler(accountAuth, new SpamReportService(database)).registerHandlers(router);
+            new LlmHandler(accountAuth, new LlmService(database, config.llm())).registerHandlers(router);
             new GroupHandler(accountAuth, new GroupService(database), sessions).registerHandlers(router);
             new DirectMessageHandler(new ChatService(database), sessions).registerHandlers(router);
             resets.registerHandlers(router);
