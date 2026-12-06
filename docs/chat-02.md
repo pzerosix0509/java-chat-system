@@ -81,6 +81,19 @@ Evidence local ngày 06/12/2026 (UTC+7), JDK 21, PostgreSQL 17.6 tạm tại
 - Các log local: `target/chat02-coverage.log`, `target/chat02-postgres.log`,
   `target/chat02-verify.log`. Đây là dev evidence, không phải QA sign-off.
 
+Cập nhật kiểm tra ngày 06/12/2026: test
+`clearHistorySurvivesFreshLoginWithoutDeletingPeerCopy` đã pass trên PostgreSQL
+local `localhost:5432`, trong database test riêng đã được dọn sau khi chạy.
+Test đóng socket cũ, đăng nhập mới, kiểm tra history/search scoped và global/sync
+đều rỗng; đối phương vẫn thấy tin cũ, bảng messages không bị xóa; tin mới sau
+clear xuất hiện bình thường. Tổng: 196 unit + 16 integration tests pass, coverage
+gate pass. Log: `target/chat02-relogin-review.log`.
+
+Kiểm thử tương tác UI vẫn Blocked: đã tìm thấy cửa sổ Java
+`MyBrand - Đăng nhập`, nhưng Computer Use trả lỗi
+`Computer Use was not approved to use java`. Chưa thực hiện thao tác UI và
+chưa đánh dấu nghiệm thu chọn/xóa/highlight là Pass.
+
 - Chạy UI thực tế: chọn đơn/nhiều, cancel/confirm, trạng thái lỗi, refresh,
   chuyển hội thoại trong lúc request đang chạy, scroll/highlight tin cũ.
 - Đăng nhập hai tài khoản A/B, xóa ở A rồi relogin, đối chiếu B vẫn thấy; gửi

@@ -465,4 +465,30 @@ class DirectMessageIT {
             presenter.detach();
         } finally { session.clear(); }
     }
+
+    @Test void clearHistorySurvivesFreshLoginWithoutDeletingPeerCopy() throws Exception {
+        var a=register("alpha"); var b=register("bravo"); long id=open(a,b);
+        send(a,id,"before-a","needle before A");
+        send(b,id,"before-b","needle before B");
+        request(a.wire(),"CHAT_CLEAR",Protocol.object().put("conversationId",id));
+        a.wire().close();
+        var fresh=wire();
+        request(fresh,"AUTH_LOGIN",Protocol.object().put("identifier","alpha")
+                .put("password","ChatTest@2026").put("role","USER"));
+        var logged=new User(a.id(),"",fresh);
+        assertEquals(0,history(logged,id).size());
+        assertEquals(0,search(logged,id,"needle",null,20).size());
+        assertEquals(0,search(logged,null,"needle",null,20).size());
+        assertEquals(0,request(fresh,"CHAT_SYNC",Protocol.object().put("conversationId",id)).path("messages").size());
+        assertEquals(2,history(b,id).size());
+        assertEquals(2,search(b,id,"needle",null,20).size());
+        assertEquals(2,count("SELECT count(*) FROM messages"));
+        var next=send(b,id,"after-clear","needle after clear");
+        var visible=history(logged,id);
+        assertEquals(1,visible.size());
+        assertEquals(next.path("messageId").asLong(),visible.get(0).path("messageId").asLong());
+        assertEquals(1,search(logged,null,"needle",null,20).size());
+        assertEquals(1,request(fresh,"CHAT_SYNC",Protocol.object().put("conversationId",id)).path("messages").size());
+        assertEquals(3,history(b,id).size());
+    }
 }
