@@ -208,7 +208,6 @@ public class MainLayoutController {
             }
             FXMLLoader loader = UserNavigator.createLoader(route.getFxmlPath());
             Parent page = loader.load();
-            if (chat != null) chat.close();
             chat = loader.getController() instanceof ChatController controller ? controller : null;
             if (chat != null) {
                 chat.navigateWithinShell(this::navigateRoute);
