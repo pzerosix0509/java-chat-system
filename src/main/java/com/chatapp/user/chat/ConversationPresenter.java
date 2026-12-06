@@ -382,6 +382,11 @@ public final class ConversationPresenter {
     }
 
     private void fail(Throwable failure) {
+        if (jumpFuture != null) {
+            jumpFuture.completeExceptionally(failure);
+            jumpFuture = null;
+            pendingJump = null;
+        }
         error = messageOf(failure);
         setState(State.ERROR, error);
     }

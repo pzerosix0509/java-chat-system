@@ -628,4 +628,32 @@ class ConversationPresenterTest {
             listeners.forEach(listener -> listener.accept(message));
         }
     }
+
+    @Test void jumpFailureCompletesAndCanBeRetried() {
+        var gateway = new FakeGateway();
+        gateway.historyResults.add(Completed(List.of(message(20,"new"))));
+        gateway.historyResults.add(CompletableFuture.failedFuture(new IllegalStateException("offline")));
+        var presenter = new ConversationPresenter(gateway,Runnable::run,()->1L);
+        presenter.openConversation(42);
+        assertTrue(presenter.jumpToMessage(1).isCompletedExceptionally());
+        gateway.historyResults.add(Completed(List.of(message(1,"target"))));
+        assertEquals(0,presenter.jumpToMessage(1).join());
+        assertEquals(1,presenter.messages().getFirst().messageId());
+    }
+
+    @Test void switchingConversationDiscardsPendingJumpAndLateHistory() {
+        var gateway = new FakeGateway();
+        gateway.historyResults.add(Completed(List.of(message(20,"new"))));
+        var delayed = new CompletableFuture<List<ChatMessageView>>();
+        gateway.historyResults.add(delayed);
+        var presenter = new ConversationPresenter(gateway,Runnable::run,()->1L);
+        presenter.openConversation(42);
+        var jump=presenter.jumpToMessage(1);
+        presenter.openConversation(99);
+        delayed.complete(List.of(message(1,"private")));
+        assertEquals(-1,jump.join());
+        assertTrue(presenter.messages().isEmpty());
+        assertEquals(99,presenter.conversationId());
+    }
+
 }
