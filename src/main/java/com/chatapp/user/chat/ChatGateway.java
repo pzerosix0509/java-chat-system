@@ -42,6 +42,16 @@ public interface ChatGateway extends AutoCloseable {
         return CompletableFuture.completedFuture(List.of());
     }
 
+    default CompletableFuture<Void> hide(long conversation, List<Long> ids) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Hide unavailable"));
+    }
+    default CompletableFuture<Void> clear(long conversation) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Clear unavailable"));
+    }
+    default CompletableFuture<List<ChatMessageView>> search(Long conversation, String term, Long before, int limit) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Search unavailable"));
+    }
+
     default AutoCloseable onReconnect(Runnable listener) { return () -> {}; }
 
     /** Registers a listener for pushed CHAT_MESSAGE events on the current session. */

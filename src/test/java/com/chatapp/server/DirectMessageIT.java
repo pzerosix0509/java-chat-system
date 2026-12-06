@@ -363,4 +363,106 @@ class DirectMessageIT {
         assertThrows(SQLException.class,()->execute("INSERT INTO messages(conversation_id,sender_id,client_message_id,body_text) VALUES ("+id+","+a.id()+",'new','duplicate')"));
         assertEquals(2,count("SELECT count(*) FROM messages"));
     }
+
+    private JsonNode search(User user, Long conversation, String term, Long before, int limit) {
+        var payload=Protocol.object().put("term",term).put("limit",limit);
+        if(conversation!=null) payload.put("conversationId",conversation);
+        if(before!=null) payload.put("beforeMessageId",before);
+        return request(user.wire(),"CHAT_SEARCH",payload).path("messages");
+    }
+    private JsonNode history(User user,long conversation) {
+        return request(user.wire(),"CHAT_HISTORY",Protocol.object().put("conversationId",conversation).put("limit",100)).path("messages");
+    }
+    private void hide(User user,long conversation,long... ids) {
+        var payload=Protocol.object().put("conversationId",conversation);
+        var array=payload.putArray("messageIds"); for(long id:ids) array.add(id);
+        request(user.wire(),"CHAT_HIDE",payload);
+    }
+
+    @Test void hiddenAndClearedHistoryRemainPrivateAfterNewLogin() throws Exception {
+        var a=register("alpha"); var b=register("bravo"); long id=open(a,b);
+        long first=send(a,id,"one","needle one").path("messageId").asLong();
+        long second=send(b,id,"two","needle two").path("messageId").asLong();
+        long third=send(a,id,"three","needle three").path("messageId").asLong();
+        hide(a,id,first); hide(a,id,second,third); hide(a,id,first);
+        assertEquals(0,history(a,id).size()); assertEquals(3,history(b,id).size());
+        assertEquals(0,search(a,null,"needle",null,100).size());
+        assertEquals(3,search(b,null,"needle",null,100).size());
+        var fresh=wire();
+        request(fresh,"AUTH_LOGIN",Protocol.object().put("identifier","alpha").put("password","ChatTest@2026").put("role","USER"));
+        var logged=new User(a.id(),"",fresh);
+        assertEquals(0,history(logged,id).size());
+        send(b,id,"four","needle four");
+        assertEquals(1,history(logged,id).size());
+        request(logged.wire(),"CHAT_CLEAR",Protocol.object().put("conversationId",id));
+        assertEquals(0,history(logged,id).size()); assertEquals(4,history(b,id).size());
+        assertEquals(0,search(logged,id,"needle",null,20).size());
+        assertEquals(0,request(logged.wire(),"CHAT_SYNC",Protocol.object().put("conversationId",id)).path("messages").size());
+        send(b,id,"five","needle five");
+        assertEquals(1,history(logged,id).size());
+        assertEquals(1,search(logged,id,"needle",null,20).size());
+        assertEquals(5,history(b,id).size());
+    }
+
+    @Test void literalSearchPaginationAndMembershipAreEnforced() throws Exception {
+        var a=register("alpha"); var b=register("bravo"); var c=register("charlie");
+        long ab=open(a,b), ac=open(a,c), bc=open(b,c);
+        long first=send(a,ab,"one","Hello 100%_ ' Việt").path("messageId").asLong();
+        long second=send(a,ac,"two","HELLO 100%_ ' Việt").path("messageId").asLong();
+        send(b,bc,"private","Hello secret");
+        send(b,ab,"other","100abc");
+        assertEquals(2,search(a,null,"ello",null,100).size());
+        assertEquals(1,search(a,ab,"ELLO",null,100).size());
+        assertEquals(2,search(a,null,"%_ '",null,100).size());
+        assertEquals(0,search(a,null,"' OR 1=1 --",null,100).size());
+        assertEquals(second,search(a,null,"hello",null,1).get(0).path("messageId").asLong());
+        assertEquals(first,search(a,null,"hello",second,1).get(0).path("messageId").asLong());
+        assertEquals(0,search(a,null,"hello",first,1).size());
+        assertEquals("FORBIDDEN",failure(()->search(a,bc,"secret",null,20)));
+        assertEquals("FORBIDDEN",failure(()->hide(c,ab,first)));
+        assertEquals("FORBIDDEN",failure(()->hide(a,ab,first,second)));
+        assertEquals(0,count("SELECT count(*) FROM message_hidden_for"),"mixed batch must not partly hide");
+        assertEquals("FORBIDDEN",failure(()->request(c.wire(),"CHAT_CLEAR",Protocol.object().put("conversationId",ab))));
+        hide(a,ab,first);
+        // A now-hidden cursor can still advance history without exposing that row.
+        assertEquals(0,request(a.wire(),"CHAT_HISTORY",Protocol.object().put("conversationId",ab).put("beforeMessageId",first)).path("messages").size());
+        assertEquals(1,search(a,null,"hello",null,100).size());
+        execute("UPDATE conversation_members SET left_at=clock_timestamp() WHERE conversation_id="+ac+" AND user_id="+a.id());
+        assertEquals(0,search(a,null,"hello",null,100).size());
+        assertEquals("FORBIDDEN",failure(()->search(a,ac,"hello",null,20)));
+    }
+
+
+    @Test void productionSearchJumpsBeyondCurrentPageAndHideRefreshes() throws Exception {
+        var a=register("alpha"); var b=register("bravo"); long id=open(a,b);
+        long target=send(a,id,"target","find this old target").path("messageId").asLong();
+        for(int n=0;n<45;n++) send(a,id,"new-"+n,"new message "+n);
+        var session=com.chatapp.user.session.UserSession.instance();
+        var transport=new com.chatapp.common.network.HeartbeatTask(b.wire(),"127.0.0.1",port,b.token(),TIMEOUT,1);
+        session.set(new com.chatapp.user.auth.AuthResult(b.token(),b.id(),"bravo","Bravo","USER"));
+        session.attach(transport);
+        try(var gateway=new com.chatapp.user.chat.ChatClientChatGateway()) {
+            var found=gateway.search(null,"old target",null,20).get(10,TimeUnit.SECONDS);
+            assertEquals(1,found.size()); assertEquals(id,found.getFirst().conversationId());
+            assertEquals(target,found.getFirst().messageId());
+            var presenter=new com.chatapp.user.chat.ConversationPresenter(gateway,Runnable::run,b::id);
+            var loaded=new CountDownLatch(1);
+            presenter.addListener((event,message)->{if(event==com.chatapp.user.chat.ConversationPresenter.Event.HISTORY)loaded.countDown();});
+            presenter.openConversation(id);
+            assertTrue(loaded.await(10,TimeUnit.SECONDS));
+            assertEquals(20,presenter.messages().size());
+            assertTrue(presenter.messages().stream().noneMatch(row->row.messageId()==target));
+            int index=presenter.jumpToMessage(target).get(10,TimeUnit.SECONDS);
+            assertEquals(target,presenter.messages().get(index).messageId());
+            gateway.hide(id,List.of(target)).get(10,TimeUnit.SECONDS);
+            assertTrue(gateway.search(id,"old target",null,20).join().isEmpty());
+            presenter.openConversation(id);
+            assertEquals(-1,presenter.jumpToMessage(target).get(10,TimeUnit.SECONDS));
+            gateway.clear(id).get(10,TimeUnit.SECONDS);
+            assertTrue(gateway.history(id,null,20).join().isEmpty());
+            assertTrue(gateway.search(null,"message",null,20).join().isEmpty());
+            assertEquals(46,history(a,id).size());
+            presenter.detach();
+        } finally { session.clear(); }
+    }
 }

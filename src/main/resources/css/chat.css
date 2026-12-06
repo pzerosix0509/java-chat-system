@@ -96,6 +96,12 @@
     -fx-background-color: #D9D9D9;
 }
 
+.chat-message-view .list-cell:selected {
+    -fx-background-color: #cce4ff;
+    -fx-border-color: #2878c8;
+    -fx-border-width: 1;
+}
+
 .chat-bubble-in {
     -fx-background-color: #FFFFFF;
     -fx-background-radius: 16;

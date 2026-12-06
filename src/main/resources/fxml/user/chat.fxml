@@ -4,6 +4,7 @@
 
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Button?>
+<?import javafx.scene.control.CheckBox?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ListView?>
 <?import javafx.scene.control.TextField?>
@@ -42,7 +43,7 @@
             <Button fx:id="viewProfileButton" focusTraversable="false" onAction="#openProfile" prefHeight="26" prefWidth="26" styleClass="chat-icon-button">
                 <graphic><FontIcon iconLiteral="fas-info-circle" iconSize="16" /></graphic>
             </Button>
-            <Button text="Tìm tin nhắn" />
+            <Button text="Tìm tin nhắn" onAction="#searchMessages" />
             <Button text="Báo cáo spam" />
         </HBox>
 
@@ -56,12 +57,19 @@
                 <graphic><FontIcon iconLiteral="fas-paper-plane" iconSize="14" /></graphic>
             </Button>
         </HBox>
-        <HBox spacing="8" styleClass="chat-input-bar"><Button text="Xóa tin đã chọn"/><Button text="Xóa toàn bộ lịch sử"/><Button text="Trợ lý AI"/></HBox>
+        <HBox spacing="8" styleClass="chat-input-bar"><Button text="Xóa tin đã chọn" onAction="#hideSelected"/><Button text="Xóa toàn bộ lịch sử" onAction="#clearHistory"/><Button text="Trợ lý AI"/></HBox>
     </VBox>
 
     <!-- RIGHT: minimal profile shortcuts -->
     <VBox minWidth="220" prefWidth="271" styleClass="chat-right-panel" HBox.hgrow="NEVER">
         <padding><Insets bottom="16" left="12" right="12" top="24" /></padding>
+        <TextField fx:id="searchInput" promptText="Tìm chuỗi trong tin nhắn" onAction="#searchMessages" />
+        <CheckBox fx:id="searchAll" text="Tất cả chat riêng" selected="true" />
+        <Button text="Tìm kiếm" onAction="#searchMessages" />
+        <Label fx:id="searchStatus" text="Chỉ tìm chat riêng, không tìm nhóm E2EE" wrapText="true" />
+        <ListView fx:id="searchResults" VBox.vgrow="ALWAYS" />
+        <Button text="Đi tới tin đã chọn" onAction="#openSearchResult" />
+        <Button fx:id="searchMore" text="Tải thêm kết quả" onAction="#loadSearchPage" disable="true" />
         <Label styleClass="side-section-title" text="Utilities &amp; interaction" />
         <VBox spacing="4" styleClass="side-actions">
             <padding><Insets left="20" top="8" /></padding>
