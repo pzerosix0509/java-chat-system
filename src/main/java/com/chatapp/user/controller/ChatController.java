@@ -100,6 +100,7 @@ public class ChatController {
                     if (state == com.chatapp.common.network.HeartbeatTask.State.ONLINE) Platform.runLater(this::refreshConversations);
                 }));
             }
+            refreshConversations();
         }
     }
 
@@ -151,6 +152,7 @@ public class ChatController {
 
     /** Detach socket listeners when the account changes or the app closes. */
     public void close() {
+        if (closed) return;
         closed = true;
         for (var subscription : subscriptions) { try { subscription.close(); } catch (Exception ignored) { } }
         subscriptions.clear();
@@ -171,20 +173,25 @@ public class ChatController {
 
     private void onPresenterEvent(Event event, String message) {
         switch (event) {
-            case MESSAGES, HISTORY -> replaceMessages();
+            case MESSAGES -> replaceMessages(false);
+            case HISTORY -> replaceMessages(true);
             case STATE -> renderStatus();
-            case ERROR -> { replaceMessages(); renderStatus(); }
+            case ERROR -> { replaceMessages(false); renderStatus(); }
             default -> { }
         }
     }
 
-    private void replaceMessages() {
+    private void replaceMessages(boolean olderHistory) {
         int previousSize = items.size();
+        ChatMessageView firstVisibleAnchor = olderHistory && !items.isEmpty() ? items.getFirst() : null;
         items.setAll(presenter.messages());
         if (presenter.state() == ConversationPresenter.State.ERROR && conversationStatus != null) {
             conversationStatus.setText(presenter.error());
         }
-        if (previousSize > 0 && presenter.lastAddedCount() > 0) {
+        if (firstVisibleAnchor != null) {
+            int anchorIndex = items.indexOf(firstVisibleAnchor);
+            if (anchorIndex >= 0) messageList.scrollTo(anchorIndex);
+        } else if (previousSize > 0 && presenter.lastAddedCount() > 0) {
             messageList.scrollTo(previousSize);
         }
     }
