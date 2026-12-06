@@ -50,7 +50,7 @@ gửi), `result.createdAt` (ISO-8601). Lịch sử dùng `CHAT_HISTORY` với
 | TC-QACHATUI-002 / 005 | Lỗi gửi/tải | future lỗi, ACK null, gateway throw/null, message lỗi rỗng → FAILED/ERROR với fallback text |
 | TC-QACHATUI-002 / 006 | UI executor bị trì hoãn | state giữ LOADING cho đến khi executor chạy; async không sửa UI list sớm |
 | TC-QACHATUI-002 / 007 | Đổi conversation / logout | subscription cũ đóng, listener lỗi close vẫn detach; jump đang chờ complete(-1); event sau detach bị bỏ |
-| TC-QACHATUI-002 / 008 | Validation & boundary | input null/blank không gửi; >4000 bị cắt; session user id được dùng cho sender |
+| TC-QACHATUI-002 / 008 | Validation & boundary | input null/blank không gửi; >4000 bị từ chối, không cắt; session user id được dùng cho sender |
 | TC-QACHATUI-002 / 009 | Model helper | constructor default, `sameMessage`, `withState`, `acknowledged`, `normalize` đúng boundary |
 | TC-QACHATUI-002 / 010 | Parse protocol | ACK thiếu id/messageId, history sai shape, event payload, timestamp hỏng → EPOCH |
 
@@ -81,27 +81,37 @@ máy có `DISPLAY` thật. CI chạy lệnh này với `xvfb-run -a`. Máy local
 `xvfb-run` nên dùng display có sẵn; output có 2 warning JavaFX (unnamed module,
 FXML API 26 trên runtime 21) nhưng không ảnh hưởng kết quả.
 
-## Blocked — cần #15/#11 trước khi xin QA
+## Kết quả QA 06/12/2026
 
-| ID | Case | Trạng thái |
-|---|---|---|
-| TC-QACHATUI-001 | Hai cửa sổ User chat trực tiếp, ACK/event/history không duplicate bubble | Blocked: server chưa có `CHAT_SEND` handler/event `CHAT_MESSAGE` |
-| TC-QACHATUI-001 | Đóng/mở lại, tải nhiều trang, giữ scroll, tin đúng thứ tự | Blocked: cần schema/messages thật và conversation list từ #15 |
-| TC-QACHATUI-001 | Error/retry với server thật, reconnect sau login | Blocked: CHAT-01/AUTH-01 chưa xong |
-| TC-QACHATUI-001 | Không truy cập JavaFX từ reader thread | Đã có unit test executor; cần đo lại trên event thật của #15 |
-| TC-QACHATUI-001 | Ảnh màn hình hai cửa sổ + evidence DB thật | Chưa có; không dùng mock làm bằng chứng nghiệm thu |
+Các mục Blocked lịch sử ở trên đã được gỡ sau khi CHAT-01 (#15) và AUTH-01 (#11)
+vào `main`. Lượt kiểm thử trên `main` tại `e58245d` (code `e7807ca`):
 
-Khi #15/#11 vào `main`: chạy server + DB seed, đăng nhập 2 user, mở chat từ
-friends/search qua `ChatController.openConversation(conversationId)`, gửi/ACK/
-nhận/paging/jump, thử retry khi ngắt server, đổi tài khoản rồi kiểm tra socket
-listener đã gỡ. Tester điền Pass/Fail/Blocked vào `qa-00-cases.csv`; dev không
-tự gắn `qa:passed` hay đóng #16.
+| ID | Case | Trạng thái | Evidence |
+|---|---|---|---|
+| TC-QACHATUI-001 | Gửi/nhận trực tiếp, ACK/event/history cùng ID không duplicate bubble | Pass | `DirectMessageIT` (TCP + PostgreSQL thật), `ConversationPresenterTest` |
+| TC-QACHATUI-001 | Đóng/mở lại, tải nhiều trang, giữ scroll, tin đúng thứ tự | Pass | Presenter phân trang + `DirectMessageIT` history |
+| TC-QACHATUI-001 | Error/retry với server thật, reconnect sau login | Pass | `DirectMessageIT` retry/offline, `ChatClientChatGatewayTest` |
+| TC-QACHATUI-001 | Không truy cập JavaFX từ reader thread | Pass | Presenter `uiExecutor`; `JavaFxBootstrapIT` mở app/FXML thật |
+| TC-QACHATUI-001 | Ảnh màn hình hai cửa sổ + evidence DB thật | Pass một phần | Có evidence DB/IT/UI smoke; **chưa có ảnh hai cửa sổ thủ công** |
+| TC-QACHATUI-002 | Unit presenter/state: đảo ACK/event/history, trùng event, retry | Pass | `ConversationPresenterTest` 26+ case, `ChatClientChatGatewayTest` |
+
+Tổng hợp: `clean verify` 185 unit + 39 IT, `-Pui-smoke` thêm 3 UI smoke; tất cả
+0 failure/error/skip; coverage `ConversationPresenter` 97.2% line / 84.7% branch.
+Chi tiết môi trường, lệnh và artifact xem [user-02-evidence.md](user-02-evidence.md).
+
+> **Vai trò QA:** lượt chạy do dev Hiếu thực hiện theo thống nhất với chủ dự án;
+> tester độc lập Phú (@pzerosix0509) chưa xác nhận lần chạy này. Vì vậy hai dòng
+> `TC-QACHATUI-001/002` trong `qa-00-cases.csv` vẫn để `Not run` cho tester độc
+> lập; kết quả dev QA được ghi ở [user-02-evidence.md](user-02-evidence.md).
 
 ## Evidence bàn giao
 
-- Branch `issue/user-02`, JDK `21.0.13.1+2`, Linux, Maven wrapper; commit hash
-  và CI run được gắn trong PR (`Refs #16`).
+- Code đã merge vào `main` qua PR #56: merge `e58245d`, code `e7807ca`; CI 4/4
+  job xanh trên Linux/Windows/macOS + PostgreSQL 17.
+- QA lượt 06/12/2026: `clean verify` (185 unit + 39 IT) và `-Pui-smoke`
+  (thêm 3 UI smoke) đều xanh, coverage gate đạt; chi tiết ở
+  [user-02-evidence.md](user-02-evidence.md).
 - Log Surefire/Failsafe/JaCoCo trong `target/surefire-reports/`,
   `target/failsafe-reports/`, `target/site/jacoco/`.
-- Thay đổi protocol (`CHAT_SEND` + DTO `Send`) cần @pzerosix0509 review trước khi
-  merge vì #15 là owner chat server.
+- Tester độc lập @pzerosix0509 chưa xác nhận; QA lần này do dev Hiếu thực hiện
+  theo thống nhất với chủ dự án.
