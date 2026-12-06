@@ -239,6 +239,7 @@ public class MainLayoutController {
             if (loader.getController() instanceof GroupListController groupListController) {
                 groupListController.setNavigation(this::navigateRoute);
                 groupListController.setOpenSettings(group -> showRoute(UserRoute.GROUP_SETTINGS, group));
+                groupListController.setOpenChat(group -> showRoute(UserRoute.GROUP_CHAT, group));
                 groupListController.onShow();
             }
             if (loader.getController() instanceof CreateGroupController createGroupController) {
@@ -249,6 +250,10 @@ public class MainLayoutController {
             if (loader.getController() instanceof GroupSettingsController groupSettingsController) {
                 if (context instanceof com.chatapp.user.service.GroupService.Group group) groupSettingsController.setGroup(group);
                 groupSettingsController.onShow();
+            }
+            if (loader.getController() instanceof GroupChatController groupChatController) {
+                if (context instanceof com.chatapp.user.service.GroupService.Group group) groupChatController.setGroup(group);
+                groupChatController.onShow();
             }
             if (loader.getController() instanceof AutoCloseable closeable) pageLifecycle = closeable;
             if (loader.getController() instanceof BlockedUsersController blockedUsersController) {

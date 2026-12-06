@@ -43,7 +43,7 @@ public final class DirectMessageHandler {
             if (type.equals("CHAT_SEND")) {
                 var sent = service.send(actor, session, conversation, text(payload, "clientMessageId"), text(payload, "text"));
                 // inTransaction has committed before either ACK or best-effort notification.
-                sessions.chatMessage(sent.recipient(), sent.message(), service);
+                sessions.chatMessage(sent.recipients(), sent.message(), service);
                 return packet(sent.message());
             }
             boolean forward = type.equals("CHAT_SYNC");

@@ -38,8 +38,10 @@ public final class ServerMain {
             new BlockHandler(accountAuth, new BlockService(database)).registerHandlers(router);
             new SpamReportHandler(accountAuth, new SpamReportService(database)).registerHandlers(router);
             new LlmHandler(accountAuth, new LlmService(database, config.llm())).registerHandlers(router);
+            var chat = new ChatService(database);
             new GroupHandler(accountAuth, new GroupService(database), sessions).registerHandlers(router);
-            new DirectMessageHandler(new ChatService(database), sessions).registerHandlers(router);
+            new DirectMessageHandler(chat, sessions).registerHandlers(router);
+            new GroupMessageHandler(chat, sessions).registerHandlers(router);
             resets.registerHandlers(router);
             listener.bind(new InetSocketAddress(config.server().host(), config.server().port()));
             LOG.info("TCP server listening on {}", listener.getLocalSocketAddress());
