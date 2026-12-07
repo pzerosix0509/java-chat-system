@@ -39,7 +39,7 @@ public final class GroupAdminService {
     }
 
     private void seedGroups() {
-        UserManagementService users = UserManagementService.getInstance();
+        LegacyReportPeople users = LegacyReportPeople.getInstance();
         List<UserRow> people = users.getUsers();
 
         groups.addAll(

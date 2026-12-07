@@ -1,5 +1,6 @@
 package com.chatapp.admin.controller;
 
+import com.chatapp.admin.service.UserManagementService;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -25,48 +26,13 @@ public class LoginHistoryController {
     private static final DateTimeFormatter DATE_TIME_FORMAT =
         DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm:ss");
 
-    private static final List<LoginHistoryRow> MOCK_ROWS = List.of(
-        new LoginHistoryRow(
-            LocalDateTime.of(2026, 11, 17, 9, 42, 18),
-            "truongduyphu", "Trương Duy Phú",
-            "Chrome · Windows 11", "103.28.36.12", "Thành công"
-        ),
-        new LoginHistoryRow(
-            LocalDateTime.of(2026, 11, 17, 9, 31, 6),
-            "tuananh", "Tuấn Anh",
-            "Safari · iPhone", "14.161.8.94", "Thành công"
-        ),
-        new LoginHistoryRow(
-            LocalDateTime.of(2026, 11, 17, 9, 12, 40),
-            "tuanvan", "Tuấn Văn",
-            "Edge · Windows 11", "113.161.72.5", "Thành công"
-        ),
-        new LoginHistoryRow(
-            LocalDateTime.of(2026, 11, 17, 8, 58, 21),
-            "huuhiep", "Hữu Hiệp",
-            "Chrome · Android", "27.71.103.8", "Thành công"
-        ),
-        new LoginHistoryRow(
-            LocalDateTime.of(2026, 11, 16, 23, 44, 5),
-            "dophuc", "Đỗ Phúc",
-            "Firefox · Ubuntu", "171.251.22.4", "Thành công"
-        ),
-        new LoginHistoryRow(
-            LocalDateTime.of(2026, 11, 16, 21, 10, 32),
-            "duyhieu", "Duy Hiếu",
-            "Chrome · Windows 10", "115.79.41.2", "Thất bại"
-        ),
-        new LoginHistoryRow(
-            LocalDateTime.of(2026, 11, 15, 18, 37, 4),
-            "lewlew", "Lew.Lew",
-            "Chrome · Windows 11", "118.69.52.31", "Thất bại"
-        ),
-        new LoginHistoryRow(
-            LocalDateTime.of(2026, 11, 14, 12, 20, 55),
-            "truongduyphu", "Trương Duy Phú",
-            "Safari · macOS", "103.28.36.12", "Thành công"
-        )
-    );
+    @FXML private javafx.scene.control.Button previous, next;
+    private static final int PAGE_SIZE = com.chatapp.common.network.DomainRequest.ADMIN_PAGE_SIZE;
+    private int offset, revision;
+    private boolean ascending;
+    @FXML private void reverseTime(){ ascending=!ascending; applyFilters(); }
+    @FXML private void previousPage(){ offset=Math.max(0,offset-PAGE_SIZE); load(); }
+    @FXML private void nextPage(){ offset+=PAGE_SIZE; load(); }
 
     @FXML
     private TextField keywordField;
@@ -109,14 +75,18 @@ public class LoginHistoryController {
         configureTable();
         DatePickerStyler.installCalendarIcon(fromDatePicker);
         DatePickerStyler.installCalendarIcon(toDatePicker);
-        fromDatePicker.setValue(LocalDate.of(2026, 11, 1));
-        toDatePicker.setValue(LocalDate.of(2026, 11, 17));
+        fromDatePicker.setValue(null);
+        toDatePicker.setValue(null);
         hideWarning();
-        applyFilters();
+        previous.setDisable(true);
+        next.setDisable(true);
+        if (UserManagementService.getInstance().isConnected()) applyFilters();
     }
 
     @FXML
-    private void applyFilters() {
+    private void applyFilters() { offset=0; load(); }
+
+    private void load() {
         LocalDate fromDate = fromDatePicker.getValue();
         LocalDate toDate = toDatePicker.getValue();
 
@@ -136,28 +106,33 @@ public class LoginHistoryController {
             .trim()
             .toLowerCase(Locale.ROOT);
 
-        List<LoginHistoryRow> filtered = MOCK_ROWS.stream()
-            .filter(row -> matchesKeyword(row, keyword))
-            .filter(row -> matchesDate(row, fromDate, toDate))
-            .sorted(
-                Comparator.comparing(LoginHistoryRow::time)
-                    .reversed()
-            )
-            .toList();
-
-        loginHistoryTable.setItems(
-            FXCollections.observableArrayList(filtered)
-        );
-        resultCountLabel.setText(filtered.isEmpty()
-            ? "Không có lượt đăng nhập phù hợp"
-            : "Hiển thị " + filtered.size() + " lượt đăng nhập");
+        int version=++revision;
+        var zone=java.time.ZoneId.systemDefault();
+        var p=com.chatapp.common.network.Protocol.object().put("offset",offset).put("ascending",ascending).put("keyword",keyword);
+        if(fromDate!=null) p.put("from",fromDate.atStartOfDay(zone).toInstant().toString());
+        if(toDate!=null) p.put("to",toDate.plusDays(1).atStartOfDay(zone).toInstant().toString());
+        previous.setDisable(offset==0);
+        next.setDisable(true);
+        UserManagementService.getInstance().request("LOGIN_HISTORY",p,result->{
+            if(version!=revision) return;
+            var items=result.path("items");
+            long total=items.path(0).path("total").asLong();
+            loginHistoryTable.getItems().clear();
+            items.forEach(n->loginHistoryTable.getItems().add(new LoginHistoryRow(
+                UserManagementService.time(n.path("occurred_at")),n.path("username_snapshot").asText(),
+                n.path("full_name_snapshot").asText(),n.path("user_agent").asText("—"),
+                n.path("ip_address").asText("—"),UserManagementService.label(n))));
+            next.setDisable(offset+items.size()>=total);
+            resultCountLabel.setText("Trang "+(offset/PAGE_SIZE+1)+" · "+total+" lượt · "+(ascending?"Cũ nhất trước":"Mới nhất trước"));
+        });
     }
 
     @FXML
     private void resetFilters() {
+        ascending=false;
         keywordField.clear();
-        fromDatePicker.setValue(LocalDate.of(2026, 11, 1));
-        toDatePicker.setValue(LocalDate.of(2026, 11, 17));
+        fromDatePicker.setValue(null);
+        toDatePicker.setValue(null);
         applyFilters();
     }
 

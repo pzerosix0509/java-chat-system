@@ -155,10 +155,7 @@ public class UserDetailController {
 
     @FXML
     private void editUser() {
-        openUserForm().ifPresent(formValue -> {
-            userService.updateUser(user, formValue);
-            refreshView();
-        });
+        openUserForm();
     }
 
     @FXML
@@ -244,15 +241,17 @@ public class UserDetailController {
         );
 
         if (dialog.showAndWait().filter(saveType::equals).isPresent()) {
-            userService.resetPassword(user, password.getText());
+            userService.save("RESET_PASSWORD", UserManagementService.target(user).put("password", password.getText()), updated ->
             showInformation(
                 "Đã cập nhật mật khẩu cho @" + user.getUsername()
-            );
+            ));
         }
     }
 
     @FXML
     private void deleteUser() {
+        TextField deletionReason = new TextField();
+        deletionReason.setPromptText("Lý do xóa (bắt buộc, tối đa 500 ký tự)");
         TextField confirmationField = new TextField();
         confirmationField.setPromptText("Nhập username người dùng");
         Label errorLabel = new Label();
@@ -274,7 +273,7 @@ public class UserDetailController {
             12,
             warning,
             instruction,
-            confirmationField,
+            deletionReason, confirmationField,
             errorLabel
         );
         content.getStyleClass().add("delete-dialog-content");
@@ -319,8 +318,7 @@ public class UserDetailController {
             return;
         }
 
-        userService.softDelete(user);
-        deletedHandler.run();
+        userService.save("DELETE_USER", UserManagementService.target(user).put("reason", deletionReason.getText()), removed -> deletedHandler.run());
     }
 
     private void configureLoginTable() {
@@ -452,7 +450,7 @@ public class UserDetailController {
         usernameValue.setText("@" + user.getUsername());
         emailValue.setText(user.getEmail());
         genderValue.setText(user.getGender());
-        birthDateValue.setText(user.getBirthDate().format(DATE_FORMAT));
+        birthDateValue.setText(user.getBirthDate() == null ? "—" : user.getBirthDate().format(DATE_FORMAT));
         addressValue.setText(user.getAddress());
         createdAtValue.setText(
             user.getCreatedAt().format(DATE_TIME_FORMAT)
@@ -460,12 +458,9 @@ public class UserDetailController {
 
         updateStatus();
 
-        loginTable.setItems(FXCollections.observableArrayList(
-            userService.getLoginHistory(user)
-        ));
-        friendsTable.setItems(FXCollections.observableArrayList(
-            userService.getFriends(user)
-        ));
+        var selected = user;
+        userService.history(selected, rows -> { if (user == selected) loginTable.getItems().setAll(rows); });
+        userService.friends(selected, rows -> { if (user == selected) friendsTable.getItems().setAll(rows); });
     }
 
     private void updateStatus() {
@@ -509,7 +504,7 @@ public class UserDetailController {
         );
     }
 
-    private Optional<UserRow> openUserForm() {
+    private void openUserForm() {
         try {
             FXMLLoader loader = AdminNavigator.createUserFormLoader();
             Parent form = loader.load();
@@ -537,20 +532,25 @@ public class UserDetailController {
             Node saveButton = dialog.getDialogPane()
                 .lookupButton(saveType);
             saveButton.getStyleClass().add("button-primary");
-            saveButton.addEventFilter(
-                javafx.event.ActionEvent.ACTION,
-                event -> controller.validateForm()
-                    .ifPresent(message -> event.consume())
-            );
-
-            if (dialog.showAndWait().filter(saveType::equals).isPresent()) {
-                return Optional.of(controller.buildFormValue());
-            }
+            saveButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+                event.consume();
+                if (controller.validateForm().isPresent()) return;
+                saveButton.setDisable(true);
+                var payload = UserManagementService.form(controller.buildFormValue()).put("userId", user.getId());
+                userService.save("UPDATE_USER", payload, updated -> {
+                    user = updated;
+                        refreshView();
+                        dialog.close();
+                }, message -> {
+                    saveButton.setDisable(false);
+                    controller.showServerError(message);
+                });
+            });
+            dialog.showAndWait();
         } catch (IOException exception) {
             exception.printStackTrace();
             showError("Không thể mở biểu mẫu người dùng.");
         }
-        return Optional.empty();
     }
 
     private void openLockDialog() {
@@ -609,7 +609,7 @@ public class UserDetailController {
             userService.lockUser(
                 user,
                 calculateLockUntil(duration.getValue()),
-                reason.getText().trim()
+                reason.getText().trim(), updated -> { user = updated; refreshView(); }
             );
             refreshView();
         }
@@ -642,7 +642,7 @@ public class UserDetailController {
         styleCancelButton(alert);
 
         if (alert.showAndWait().filter(ButtonType.OK::equals).isPresent()) {
-            userService.unlockUser(user);
+            userService.save("UNLOCK_USER", UserManagementService.target(user), updated -> { user = updated; refreshView(); });
             refreshView();
         }
     }

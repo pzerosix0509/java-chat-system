@@ -47,7 +47,7 @@ public final class SpamReportService {
         String reporterMessage
     ) {
         if (lockAccount) {
-            UserManagementService.getInstance().lockUser(
+            LegacyReportPeople.getInstance().lockUser(
                 report.getAccused(),
                 calculateLockUntil(duration),
                 adminReason
@@ -76,7 +76,7 @@ public final class SpamReportService {
     }
 
     private void seedReports() {
-        List<UserRow> users = UserManagementService.getInstance().getUsers();
+        List<UserRow> users = LegacyReportPeople.getInstance().getUsers();
         reports.addAll(
             createReport(
                 1, LocalDateTime.of(2026, 11, 17, 9, 18),

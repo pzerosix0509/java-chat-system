@@ -57,7 +57,7 @@ final class ServerSessionManager implements AutoCloseable {
         timer.scheduleWithFixedDelay(this::expire, 1, 1, TimeUnit.SECONDS);
     }
 
-    private synchronized void accountChanged(long user) {
+    synchronized void accountChanged(long user) {
         var binding = users.get(user);
         if (binding == null) return;
         try {

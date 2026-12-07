@@ -71,6 +71,9 @@
             </columns>
         </SortableTableView>
         <HBox alignment="CENTER_LEFT" styleClass="table-result-footer">
+            <Button text="Đổi thứ tự" onAction="#reverseTime" styleClass="button-outline"/>
+            <Button fx:id="previous" text="Trước" onAction="#previousPage" styleClass="button-outline"/>
+            <Button fx:id="next" text="Sau" onAction="#nextPage" styleClass="button-outline"/>
             <Label fx:id="resultCountLabel" styleClass="table-result-copy" />
         </HBox>
     </VBox>

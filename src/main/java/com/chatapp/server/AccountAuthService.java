@@ -35,10 +35,11 @@ public final class AccountAuthService {
     ServerSessionManager registerHandlers(MessageRouter router, Duration timeout, Clock clock) {
         var sessions = new ServerSessionManager(this, database, clock, timeout);
         router.secure(sessions);
+        new AdminUsers(database, passwords, sessions).register(router);
         router.registerPublic(DomainRequest.AUTH_REGISTER.name(), withPasswordCapacity((payload, peer) ->
             bindResult(sessions, peer, register(payload))));
         router.registerPublic(DomainRequest.AUTH_LOGIN.name(), withPasswordCapacity((payload, peer) ->
-            bindResult(sessions, peer, login(payload))));
+            bindResult(sessions, peer, login(payload, peer.remoteIp()))));
         router.registerPublic("AUTH_RESUME", (payload, peer) -> Protocol.object()
             .put("userId", sessions.bind(peer, text(payload, "sessionToken"))));
         router.register("HEARTBEAT", (payload, peer) -> Protocol.object());
@@ -142,13 +143,13 @@ public final class AccountAuthService {
         var result = transact(db -> {
             var account = AccountRepository.create(db, username, name, email, encoded);
             if (account == null) return null;
-            return start(db, account, "USER", token, key);
+            return start(db, account, "USER", token, key, null);
         });
         if (result == null) throw new Protocol.Failure("DUPLICATE", "Tên đăng nhập hoặc email đã được sử dụng.");
         return result;
     }
 
-    private ObjectNode login(ObjectNode payload) throws Protocol.Failure {
+    private ObjectNode login(ObjectNode payload, String ip) throws Protocol.Failure {
         String identifier = text(payload, "identifier").trim();
         String password = text(payload, "password");
         String role = payload.has("role") ? text(payload, "role") : "USER";
@@ -158,13 +159,17 @@ public final class AccountAuthService {
         String token = SessionCredential.issue();
         UUID key = SessionCredential.key(token);
         var result = transact(db -> {
+            AdminUsers.releaseExpired(db, identifier);
             var account = AccountRepository.find(db, identifier, role);
             if (account == null) return null;
-            String status = loginStatus(account, passwords.verify(password, account.encoded()));
-            if ("SUCCESS".equals(status)) return start(db, account, role, token, key);
-            AccountRepository.recordAttempt(db, account, status);
+            boolean verified = passwords.verify(password, account.encoded());
+            String status = loginStatus(account, verified);
+            if ("SUCCESS".equals(status)) return start(db, account, role, token, key, ip);
+            AccountRepository.recordAttempt(db, account, status, ip);
+            if (verified && account.hasRole() && "LOCKED".equals(status)) return Protocol.object().put("locked", true);
             return null; // Commit the audit entry before replying with an error.
         });
+        if (result != null && result.has("locked")) throw new Protocol.Failure("ACCOUNT_LOCKED", "Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.");
         if (result == null) throw new Protocol.Failure("INVALID_CREDENTIALS", "Tài khoản hoặc mật khẩu không hợp lệ.");
         return result;
     }
@@ -175,10 +180,10 @@ public final class AccountAuthService {
         return "SUCCESS";
     }
 
-    private ObjectNode start(Connection db, AccountRepository.Account account, String role, String token, UUID key)
+    private ObjectNode start(Connection db, AccountRepository.Account account, String role, String token, UUID key, String ip)
             throws SQLException {
         AccountRepository.startSession(db, account.id(), key, role);
-        AccountRepository.recordAttempt(db, account, "SUCCESS");
+        AccountRepository.recordAttempt(db, account, "SUCCESS", ip);
         return Protocol.object().put("userId", account.id()).put("username", account.username())
             .put("fullName", account.name()).put("email", account.email()).put("role", role).put("sessionToken", token);
     }

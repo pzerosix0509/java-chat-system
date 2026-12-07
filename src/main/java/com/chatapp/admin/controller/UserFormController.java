@@ -62,7 +62,7 @@ public class UserFormController {
         genderComboBox.getItems().setAll(
             "Nam",
             "Nữ",
-            "Khác"
+            "Khác", "Không tiết lộ"
         );
         statusComboBox.getItems().setAll(
             Status.ACTIVE.getLabel(),
@@ -80,6 +80,7 @@ public class UserFormController {
 
     public void configure(UserRow user) {
         editingUser = user;
+        usernameField.setEditable(user == null);
         boolean creating = user == null;
 
         passwordSection.setVisible(creating);
@@ -141,6 +142,10 @@ public class UserFormController {
 
         return Optional.empty();
     }
+
+    void showServerError(String message) { validationError(message); }
+
+    String initialPassword() { return passwordField.getText(); }
 
     public UserRow buildFormValue() {
         long id = editingUser == null ? 0 : editingUser.getId();

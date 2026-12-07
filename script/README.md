@@ -106,4 +106,5 @@ Tester ghi trạng thái độc lập theo QA-00. Báo cáo developer dùng đ�
 ## CHAT-01
 
 DB đã có migrations 001–004 chạy thêm `migrations/005_direct_message_idempotency.sql`.
+DB đã có migrations 001–005 chạy thêm `migrations/006_admin_status.sql` trước khi chạy server mới. Migration giữ nguyên dữ liệu và trạng thái tài khoản hiện có.
 Schema mới đã bao gồm cột và unique index này. Hướng dẫn: [CHAT-01](../docs/chat-01.md).
