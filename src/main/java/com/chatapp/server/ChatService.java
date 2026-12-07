@@ -64,7 +64,52 @@ public final class ChatService {
         }
         return db.inTransaction(connection -> {
             authorizeConversation(connection, actor, session, conversation);
-            return messages.history(connection, conversation, cursor, limit, forward);
+            return messages.history(connection, actor, conversation, cursor, limit, forward);
+        });
+    }
+
+    public static void validateIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty() || ids.size()>100 || ids.stream().anyMatch(id -> id == null || id<=0))
+            throw new IllegalArgumentException("Select 1 to 100 messages");
+    }
+
+    public static void validateSearch(String term, Long conversation, Long before, int limit) {
+        if (term == null || term.isBlank() || term.length()>4000 || term.indexOf(0)>=0
+                || (conversation != null && conversation<=0) || (before != null && before<=0) || limit<1 || limit>100)
+            throw new IllegalArgumentException("Invalid search");
+    }
+
+    public void hide(long actor, UUID session, long conversation, List<Long> ids) throws SQLException {
+        validateIds(ids);
+        db.inTransaction(connection -> {
+            long other = messages.peer(connection,conversation,actor);
+            messages.authorize(connection,actor,session,other);
+            messages.membership(connection,conversation,actor,other);
+            messages.hide(connection,actor,conversation,ids);
+            return null;
+        });
+    }
+
+    public void clear(long actor, UUID session, long conversation) throws SQLException {
+        db.inTransaction(connection -> {
+            long other = messages.peer(connection,conversation,actor);
+            messages.authorize(connection,actor,session,other);
+            messages.membership(connection,conversation,actor,other);
+            messages.clear(connection,actor,conversation);
+            return null;
+        });
+    }
+
+    public List<MessageDao.Row> search(long actor, UUID session, Long conversation, String term,
+                                       Long before, int limit) throws SQLException {
+        validateSearch(term,conversation,before,limit);
+        return db.inTransaction(connection -> {
+            if (conversation != null) {
+                long other = messages.peer(connection,conversation,actor);
+                messages.authorize(connection,actor,session,other);
+                messages.membership(connection,conversation,actor,other);
+            }
+            return messages.search(connection,actor,session,conversation,term,before,limit);
         });
     }
 

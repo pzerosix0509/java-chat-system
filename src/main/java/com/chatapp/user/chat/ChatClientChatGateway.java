@@ -123,6 +123,27 @@ public final class ChatClientChatGateway implements ChatGateway {
         });
     }
 
+    @Override
+    public CompletableFuture<Void> hide(long conversation, List<Long> ids) {
+        var payload = Protocol.object().put("conversationId", conversation);
+        var array = payload.putArray("messageIds");
+        ids.forEach(array::add);
+        return exchange("CHAT_HIDE", payload).thenApply(ignored -> null);
+    }
+
+    @Override
+    public CompletableFuture<Void> clear(long conversation) {
+        return exchange("CHAT_CLEAR", Protocol.object().put("conversationId", conversation)).thenApply(ignored -> null);
+    }
+
+    @Override
+    public CompletableFuture<List<ChatMessageView>> search(Long conversation, String term, Long before, int limit) {
+        var payload = Protocol.object().put("term", term).put("limit", limit);
+        if (conversation != null) payload.put("conversationId", conversation);
+        if (before != null) payload.put("beforeMessageId", before);
+        return exchange("CHAT_SEARCH", payload).thenApply(response -> parseHistory(response, 0));
+    }
+
     private CompletableFuture<ObjectNode> exchange(String type, ObjectNode payload) {
         if (closed.get()) return CompletableFuture.failedFuture(new IllegalStateException("Kết nối chat đã được đóng."));
         if (transport == null) return CompletableFuture.failedFuture(new IllegalStateException("Chưa đăng nhập."));

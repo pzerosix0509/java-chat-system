@@ -26,7 +26,7 @@ import javafx.scene.control.TextField;
 import javafx.application.Platform;
 
 /** Direct-message screen backed by the CHAT-01 conversation presenter. */
-public class ChatController {
+public class ChatController implements AutoCloseable {
 
     @FXML
     private ListView<ChatMessageView> messageList;
@@ -46,6 +46,17 @@ public class ChatController {
     @FXML private ListView<com.chatapp.user.service.ChatService.Conversation> conversationList;
     private final java.util.List<AutoCloseable> subscriptions = new java.util.ArrayList<>();
     private boolean closed;
+    @FXML private TextField searchInput;
+    @FXML private javafx.scene.control.CheckBox searchAll;
+    @FXML private ListView<ChatMessageView> searchResults;
+    @FXML private Label searchStatus;
+    @FXML private Button searchMore;
+    private long searchVersion;
+    private long conversationVersion;
+    private Long searchCursor;
+    private Long searchConversation;
+    private String searchTerm;
+    private boolean mutationBusy;
     private long listVersion;
     private boolean updatingConversations;
     private final ChatGateway gateway;
@@ -74,6 +85,15 @@ public class ChatController {
     @FXML
     private void initialize() {
         messageList.setItems(items);
+        messageList.getSelectionModel().setSelectionMode(javafx.scene.control.SelectionMode.MULTIPLE);
+        searchResults.setCellFactory(list -> new javafx.scene.control.ListCell<>() {
+            @Override protected void updateItem(ChatMessageView row, boolean empty) {
+                super.updateItem(row,empty);
+                setText(empty || row == null ? null : "#" + row.conversationId() + " · " + row.createdAt() + "\n" + row.text());
+                setWrapText(true);
+            }
+        });
+        searchResults.setOnMouseClicked(event -> { if (event.getClickCount()==2) openSearchResult(); });
         messageList.setCellFactory(list ->
             new MessageCell(UserSession.instance().current().map(auth -> auth.userId()).orElse(0L))
         );
@@ -134,7 +154,9 @@ public class ChatController {
 
     /** Called by friends/search screens once CHAT-01 supplies the conversation id. */
     public void openConversation(long conversationId) {
+        conversationVersion++;
         presenter.openConversation(conversationId);
+        items.setAll(presenter.messages());
         if (peerName != null) {
             peerName.setText("Hội thoại #" + conversationId);
         }
@@ -142,11 +164,96 @@ public class ChatController {
 
     /** Called by search/history screens to scroll to a message outside the page. */
     public void jumpToMessage(long messageId) {
-        presenter.jumpToMessage(messageId).thenAccept(index -> Platform.runLater(() -> {
-            if (index >= 0 && index < items.size()) {
-                messageList.scrollTo(index);
-                messageList.getSelectionModel().select(index);
+        long version = conversationVersion;
+        presenter.jumpToMessage(messageId).whenComplete((index, error) -> Platform.runLater(() -> {
+            if (closed || version != conversationVersion) return;
+            if (error != null || index == null || index < 0) {
+                conversationStatus.setText("Tin nhắn không còn hiển thị hoặc không tải được. Hãy tìm lại.");
+            } else {
+                // A pushed message/history refresh may have moved the index before this UI task.
+                for (int current = 0; current < items.size(); current++) {
+                    if (java.util.Objects.equals(items.get(current).messageId(), messageId)) {
+                        messageList.scrollTo(current);
+                        messageList.getSelectionModel().clearAndSelect(current);
+                        messageList.requestFocus();
+                        break;
+                    }
+                }
             }
+        }));
+    }
+
+    @FXML private void searchMessages() {
+        searchVersion++;
+        searchResults.getItems().clear();
+        searchTerm = searchInput.getText();
+        searchConversation = searchAll.isSelected() ? null : presenter.conversationId();
+        if (searchTerm == null || searchTerm.isBlank() || searchTerm.length()>4000
+                || (searchConversation != null && searchConversation<=0)) {
+            searchStatus.setText("Nhập chuỗi cần tìm và chọn hội thoại hoặc tất cả chat riêng.");
+            searchMore.setDisable(true);
+            return;
+        }
+        searchCursor = null;
+        loadSearchPage();
+    }
+
+    @FXML private void loadSearchPage() {
+        long version = searchVersion;
+        searchMore.setDisable(true);
+        searchStatus.setText("Đang tìm…");
+        gateway.search(searchConversation,searchTerm,searchCursor,20).whenComplete((rows,error) -> Platform.runLater(() -> {
+            if (closed || version!=searchVersion) return;
+            if (error != null) { searchStatus.setText(com.chatapp.user.auth.AuthFailure.message(error)); return; }
+            searchResults.getItems().addAll(rows);
+            searchCursor = rows.isEmpty() ? searchCursor : rows.getLast().messageId();
+            searchMore.setDisable(rows.isEmpty());
+            searchStatus.setText(searchResults.getItems().size()+" kết quả · chỉ chat riêng, không tìm nhóm E2EE");
+        }));
+    }
+
+    @FXML private void openSearchResult() {
+        var row = searchResults.getSelectionModel().getSelectedItem();
+        if (row == null) return;
+        openConversation(row.conversationId());
+        jumpToMessage(row.messageId());
+    }
+
+    @FXML private void hideSelected() {
+        var ids = messageList.getSelectionModel().getSelectedItems().stream()
+                .map(ChatMessageView::messageId).filter(java.util.Objects::nonNull).distinct().toList();
+        if (ids.isEmpty() || ids.size()>100) { conversationStatus.setText("Chọn từ 1 đến 100 tin (Ctrl/Shift để chọn nhiều)."); return; }
+        mutateHistory(false,ids);
+    }
+
+    @FXML private void clearHistory() { mutateHistory(true,java.util.List.of()); }
+
+    private void mutateHistory(boolean clear, java.util.List<Long> ids) {
+        long conversation = presenter.conversationId();
+        if (mutationBusy || conversation<=0) return;
+        if (presenter.messages().stream().anyMatch(row -> row.state()!=ChatMessageView.DeliveryState.SENT)) {
+            conversationStatus.setText("Hãy gửi lại hoặc chờ các tin đang gửi trước khi xóa lịch sử."); return;
+        }
+        var dialog = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION,
+                clear ? "Xóa toàn bộ lịch sử của bạn? Người còn lại vẫn thấy bản sao của họ."
+                      : "Ẩn " + ids.size() + " tin khỏi lịch sử của bạn? Người còn lại vẫn thấy các tin này.",
+                javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
+        if (dialog.showAndWait().orElse(javafx.scene.control.ButtonType.CANCEL)!=javafx.scene.control.ButtonType.OK) return;
+        mutationBusy = true;
+        messageInput.setDisable(true);
+        sendButton.setDisable(true);
+        var future = clear ? gateway.clear(conversation) : gateway.hide(conversation,ids);
+        future.whenComplete((ignored,error) -> Platform.runLater(() -> {
+            mutationBusy = false;
+            if (closed) return;
+            messageInput.setDisable(false);
+            renderStatus();
+            if (error != null) { conversationStatus.setText(com.chatapp.user.auth.AuthFailure.message(error)); return; }
+            searchVersion++;
+            searchResults.getItems().clear();
+            searchMore.setDisable(true);
+            searchStatus.setText("Lịch sử đã thay đổi; hãy tìm lại.");
+            if (presenter.conversationId()==conversation) openConversation(conversation);
         }));
     }
 
@@ -167,7 +274,9 @@ public class ChatController {
     private void onSessionChanged(Optional<AuthResult> session) {
         long nextUserId = session.map(AuthResult::userId).orElse(0L);
         if (nextUserId != openedUserId) {
-            presenter.detach();
+            close();
+            items.clear();
+            searchResults.getItems().clear();
         }
     }
 
@@ -207,7 +316,7 @@ public class ChatController {
             case ERROR -> presenter.error();
         });
         if (sendButton != null) {
-            sendButton.setDisable(presenter.conversationId() <= 0 || presenter.state() == ConversationPresenter.State.LOADING);
+            sendButton.setDisable(mutationBusy || presenter.conversationId() <= 0 || presenter.state() == ConversationPresenter.State.LOADING);
         }
     }
 

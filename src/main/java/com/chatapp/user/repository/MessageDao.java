@@ -212,8 +212,7 @@ public final class MessageDao {
 
     public record Conversation(long conversationId, long peerId, String username) {}
 
-    public List<Conversation> list(Connection db, long actor, UUID session, long after, int limit) throws SQLException {
-        try (var q = db.prepareStatement("""
+    private static final String ACCESSIBLE_CONVERSATIONS = """
             SELECT d.conversation_id, u.user_id, u.username
             FROM direct_conversations d
             JOIN users u ON u.user_id=CASE WHEN d.user_low_id=? THEN d.user_high_id ELSE d.user_low_id END
@@ -228,7 +227,10 @@ public final class MessageDao {
               AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_id=a.user_id AND b.blocked_id=u.user_id)
                               OR (b.blocker_id=u.user_id AND b.blocked_id=a.user_id))
             ORDER BY d.conversation_id LIMIT ?
-            """)) {
+            """;
+
+    public List<Conversation> list(Connection db, long actor, UUID session, long after, int limit) throws SQLException {
+        try (var q = db.prepareStatement(ACCESSIBLE_CONVERSATIONS)) {
             q.setLong(1, actor);
             q.setLong(2, actor);
             q.setLong(3, actor);
@@ -266,7 +268,8 @@ public final class MessageDao {
         // could otherwise commit behind an already returned cursor with an older timestamp.
         try (var query = db.prepareStatement("""
                 INSERT INTO messages(conversation_id,sender_id,client_message_id,body_text,created_at)
-                VALUES (?,?,?,?,GREATEST(clock_timestamp(),(SELECT max(created_at) FROM messages WHERE conversation_id=?)))
+                VALUES (?,?,?,?,GREATEST(clock_timestamp(),(SELECT max(created_at) FROM messages WHERE conversation_id=?),
+                    (SELECT max(cleared_at)+interval '1 microsecond' FROM conversation_clear_markers WHERE conversation_id=?)))
                 RETURNING *
                 """)) {
             query.setLong(1, conversation);
@@ -274,11 +277,12 @@ public final class MessageDao {
             query.setString(3, clientId);
             query.setString(4, text);
             query.setLong(5, conversation);
+            query.setLong(6, conversation);
             try (var rows = query.executeQuery()) { rows.next(); return read(rows); }
         }
     }
 
-    public List<Row> history(Connection db, long conversation, Long cursor, int limit, boolean forward) throws SQLException {
+    public List<Row> history(Connection db, long actor, long conversation, Long cursor, int limit, boolean forward) throws SQLException {
         String comparison = forward ? ">" : "<";
         String order = forward ? "ASC" : "DESC";
         if (cursor != null) {
@@ -292,10 +296,12 @@ public final class MessageDao {
         }
         String boundary = cursor == null ? "" : " AND (created_at,message_id) " + comparison
                 + " (SELECT created_at,message_id FROM messages WHERE message_id=?)";
-        try (var query = db.prepareStatement("SELECT * FROM messages WHERE conversation_id=?" + boundary
+        try (var query = db.prepareStatement("SELECT * FROM messages m WHERE conversation_id=? " + visibility() + boundary
                 + " ORDER BY created_at " + order + ",message_id " + order + " LIMIT ?")) {
             int position = 1;
             query.setLong(position++, conversation);
+            query.setLong(position++, actor);
+            query.setLong(position++, actor);
             if (cursor != null) query.setLong(position++, cursor);
             query.setInt(position, limit);
             var result = new ArrayList<Row>();
@@ -303,6 +309,62 @@ public final class MessageDao {
                 while (rows.next()) result.add(read(rows));
             }
             if (!forward) Collections.reverse(result);
+            return result;
+        }
+    }
+
+    private static String visibility() {
+        return """
+            AND m.deleted_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM message_hidden_for h WHERE h.message_id=m.message_id AND h.user_id=?)
+            AND NOT EXISTS (SELECT 1 FROM conversation_clear_markers c
+                WHERE c.conversation_id=m.conversation_id AND c.user_id=? AND m.created_at<=c.cleared_at)
+            """;
+    }
+
+    public void hide(Connection db, long actor, long conversation, List<Long> ids) throws SQLException {
+        // Validate the entire batch before writing; foreign ids roll back the request.
+        for (long id : ids) {
+            try (var q = db.prepareStatement("SELECT 1 FROM messages WHERE conversation_id=? AND message_id=?")) {
+                q.setLong(1, conversation); q.setLong(2, id);
+                try (var r = q.executeQuery()) { if (!r.next()) throw forbidden(); }
+            }
+        }
+        try (var q = db.prepareStatement("INSERT INTO message_hidden_for(message_id,user_id) VALUES (?,?) ON CONFLICT DO NOTHING")) {
+            for (long id : ids) { q.setLong(1,id); q.setLong(2,actor); q.addBatch(); }
+            q.executeBatch();
+        }
+    }
+
+    public void clear(Connection db, long actor, long conversation) throws SQLException {
+        try (var q = db.prepareStatement("""
+            INSERT INTO conversation_clear_markers(conversation_id,user_id,cleared_at)
+            VALUES (?,?,GREATEST(clock_timestamp(),(SELECT max(created_at) FROM messages WHERE conversation_id=?)))
+            ON CONFLICT (conversation_id,user_id) DO UPDATE
+            SET cleared_at=GREATEST(conversation_clear_markers.cleared_at,EXCLUDED.cleared_at)
+            """)) {
+            q.setLong(1,conversation); q.setLong(2,actor); q.setLong(3,conversation); q.executeUpdate();
+        }
+    }
+
+    /** Literal, case-insensitive substring search, including percent and underscore. */
+    public List<Row> search(Connection db, long actor, UUID session, Long conversation,
+                            String term, Long before, int limit) throws SQLException {
+        String sql = "WITH allowed AS (" + ACCESSIBLE_CONVERSATIONS + ") SELECT m.* FROM messages m "
+                + "JOIN allowed a ON a.conversation_id=m.conversation_id WHERE m.body_text IS NOT NULL "
+                + visibility() + " AND strpos(lower(m.body_text),lower(?))>0"
+                + (conversation == null ? "" : " AND m.conversation_id=?")
+                + (before == null ? "" : " AND m.message_id<?") + " ORDER BY m.message_id DESC LIMIT ?";
+        try (var q = db.prepareStatement(sql)) {
+            q.setLong(1,actor); q.setLong(2,actor); q.setLong(3,actor); q.setLong(4,0);
+            q.setObject(5,session); q.setInt(6,Integer.MAX_VALUE);
+            q.setLong(7,actor); q.setLong(8,actor); q.setString(9,term);
+            int i=10;
+            if (conversation != null) q.setLong(i++,conversation);
+            if (before != null) q.setLong(i++,before);
+            q.setInt(i,limit);
+            var result = new ArrayList<Row>();
+            try (var r = q.executeQuery()) { while (r.next()) result.add(read(r)); }
             return result;
         }
     }

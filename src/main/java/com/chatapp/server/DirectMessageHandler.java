@@ -17,7 +17,7 @@ public final class DirectMessageHandler {
     }
 
     public void registerHandlers(MessageRouter router) {
-        for (String type : new String[]{"CHAT_OPEN", "CHAT_LIST", "CHAT_SEND", "CHAT_HISTORY", "CHAT_SYNC"}) {
+        for (String type : new String[]{"CHAT_OPEN", "CHAT_LIST", "CHAT_SEND", "CHAT_HISTORY", "CHAT_SYNC", "CHAT_HIDE", "CHAT_CLEAR", "CHAT_SEARCH"}) {
             router.register(type, (payload, peer) -> handle(router, type, payload, peer));
         }
     }
@@ -39,7 +39,21 @@ public final class DirectMessageHandler {
                 if (!page.isEmpty()) result.put("nextCursor", page.getLast().conversationId());
                 return result;
             }
+
+            if (type.equals("CHAT_SEARCH")) {
+                // Newest id first; trim the tail and return the last retained id as cursor.
+                return pagePacket(service.search(actor, session, cursor(payload,"conversationId"),
+                        text(payload,"term"), cursor(payload,"beforeMessageId"), limit(payload)), true);
+            }
             long conversation = positive(payload, "conversationId");
+            if (type.equals("CHAT_HIDE")) {
+                service.hide(actor,session,conversation,messageIds(payload));
+                return Protocol.object().put("ok",true);
+            }
+            if (type.equals("CHAT_CLEAR")) {
+                service.clear(actor,session,conversation);
+                return Protocol.object().put("ok",true);
+            }
             if (type.equals("CHAT_SEND")) {
                 var sent = service.send(actor, session, conversation, text(payload, "clientMessageId"), text(payload, "text"));
                 // inTransaction has committed before either ACK or best-effort notification.
@@ -100,6 +114,19 @@ public final class DirectMessageHandler {
 
     static Long cursor(ObjectNode payload, String field) throws Protocol.Failure {
         return !payload.hasNonNull(field) ? null : positive(payload, field);
+    }
+
+    static java.util.List<Long> messageIds(ObjectNode payload) throws Protocol.Failure {
+        var array = payload.get("messageIds");
+        if (array == null || !array.isArray() || array.isEmpty() || array.size()>100)
+            throw new Protocol.Failure("VALIDATION", "Chọn từ 1 đến 100 tin nhắn.");
+        var ids = new java.util.ArrayList<Long>();
+        for (var id : array) {
+            if (!id.isIntegralNumber() || !id.canConvertToLong() || id.longValue()<=0)
+                throw new Protocol.Failure("VALIDATION", "Mã tin nhắn không hợp lệ.");
+            ids.add(id.longValue());
+        }
+        return ids;
     }
 
     static int limit(ObjectNode payload) throws Protocol.Failure {
