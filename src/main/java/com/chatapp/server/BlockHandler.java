@@ -15,9 +15,12 @@ public final class BlockHandler {
     private final AccountAuthService accountAuth;
     private final BlockService blocks;
 
-    public BlockHandler(AccountAuthService accountAuth, BlockService blocks) {
+    private final ServerSessionManager sessions;
+
+    public BlockHandler(AccountAuthService accountAuth, BlockService blocks, ServerSessionManager sessions) {
         this.accountAuth = accountAuth;
         this.blocks = blocks;
+        this.sessions = sessions;
     }
 
     public void registerHandlers(MessageRouter router) {
@@ -31,17 +34,18 @@ public final class BlockHandler {
 
     private ObjectNode change(long blockerId, ObjectNode payload, boolean add) throws Protocol.Failure {
         accountAuth.requireUserRole(blockerId);
-        long blockedId = userId(payload);
+        long blockedId = FriendshipHandler.positiveId(payload, "userId");
         try {
             if (add) {
                 BlockDao.BlockResult result = blocks.block(blockerId, blockedId);
                 if (result == BlockDao.BlockResult.TARGET_NOT_FOUND) {
                     throw new Protocol.Failure("NOT_FOUND", "Không thể block tài khoản này.");
                 }
+                sessions.friendshipChanged(blockerId, blockedId);
                 return Protocol.object().put("blockedUserId", blockedId).put("blocked", true);
             }
 
-            blocks.unblock(blockerId, blockedId);
+            if (blocks.unblock(blockerId, blockedId)) sessions.friendshipChanged(blockerId, blockedId);
             return Protocol.object().put("blockedUserId", blockedId).put("blocked", false);
         } catch (IllegalArgumentException failure) {
             throw new Protocol.Failure("VALIDATION", "Tài khoản cần block không hợp lệ.");
@@ -65,13 +69,5 @@ public final class BlockHandler {
             LOG.error("Blocked-user list failed (SQLSTATE {})", failure.getSQLState());
             throw new Protocol.Failure("DATABASE", "Không thể tải danh sách đã block.");
         }
-    }
-
-    private static long userId(ObjectNode payload) throws Protocol.Failure {
-        var value = payload.get("userId");
-        if (value == null || !value.canConvertToLong() || value.longValue() <= 0) {
-            throw new Protocol.Failure("VALIDATION", "userId không hợp lệ.");
-        }
-        return value.longValue();
     }
 }

@@ -1,5 +1,6 @@
 package com.chatapp.user.service;
 
+import com.chatapp.common.constant.FriendRelationship;
 import com.chatapp.common.network.DomainRequest;
 import com.chatapp.common.network.HeartbeatTask;
 import com.chatapp.common.network.Protocol;
@@ -18,7 +19,7 @@ import java.util.concurrent.TimeoutException;
 public final class SearchService {
     private static final int MAX_PAGE_SIZE = 50;
 
-    public record UserResult(long userId, String username, String fullName) {
+    public record UserResult(long userId, String username, String fullName, FriendRelationship relationship) {
     }
 
     public record SearchPage(List<UserResult> users, long total, int page, int pageSize, boolean hasNext) {
@@ -72,7 +73,12 @@ public final class SearchService {
             if (userId <= 0 || username == null || fullName == null) {
                 throw new AuthFailure("MALFORMED", "Kết quả tìm kiếm không hợp lệ.");
             }
-            users.add(new UserResult(userId, username, fullName));
+            try {
+                var relationship = FriendRelationship.valueOf(user.path("relationship").asText("NONE"));
+                users.add(new UserResult(userId, username, fullName, relationship));
+            } catch (IllegalArgumentException failure) {
+                throw new AuthFailure("MALFORMED", "Trạng thái kết bạn không hợp lệ.");
+            }
         }
         return new SearchPage(
                 users,

@@ -50,7 +50,7 @@ class DirectMessageIT {
         var auth = new AccountAuthService(db,new PasswordHasher("argon2id"));
         var sessions = auth.registerHandlers(router,Duration.ofMinutes(5),Clock.systemUTC());
         new DirectMessageHandler(chat,sessions).registerHandlers(router);
-        new BlockHandler(auth,new BlockService(db)).registerHandlers(router);
+        new BlockHandler(auth,new BlockService(db),sessions).registerHandlers(router);
         var listener = new ServerSocket(0,16,InetAddress.getLoopbackAddress());
         port = listener.getLocalPort();
         server = new ChatServer(listener,router);

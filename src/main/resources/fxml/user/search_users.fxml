@@ -20,10 +20,10 @@
         <columns>
             <TableColumn fx:id="usernameColumn" text="Tên đăng nhập" prefWidth="180"/>
             <TableColumn fx:id="fullNameColumn" text="Họ tên" prefWidth="260"/>
-            <TableColumn fx:id="statusColumn" text="Trạng thái" prefWidth="160"/>
+            <TableColumn fx:id="statusColumn" text="Trạng thái" prefWidth="190"/>
         </columns>
         <placeholder><Label text="Chưa có kết quả tìm kiếm"/></placeholder>
     </TableView>
-    <HBox alignment="CENTER_LEFT" spacing="10"><Button fx:id="previousPageButton" text="Trang trước" onAction="#handlePreviousPage"/><Button fx:id="nextPageButton" text="Trang sau" onAction="#handleNextPage"/><Label fx:id="pageLabel" HBox.hgrow="ALWAYS"/><Button text="Gửi yêu cầu kết bạn" onAction="#handleRequestFriend"/><Button text="Mở chat" onAction="#handleChat"/><Button text="Tạo nhóm với người này" onAction="#handleCreateGroup"/><Button fx:id="blockButton" text="Block" onAction="#handleBlock"/></HBox>
+    <HBox alignment="CENTER_LEFT" spacing="10"><Button fx:id="previousPageButton" text="Trang trước" onAction="#handlePreviousPage"/><Button fx:id="nextPageButton" text="Trang sau" onAction="#handleNextPage"/><Label fx:id="pageLabel" HBox.hgrow="ALWAYS"/><Button fx:id="requestButton" text="Gửi yêu cầu kết bạn" onAction="#handleRequestFriend"/><Button text="Mở chat" onAction="#handleChat"/><Button text="Tạo nhóm với người này" onAction="#handleCreateGroup"/><Button fx:id="blockButton" text="Block" onAction="#handleBlock"/></HBox>
     <stylesheets><URL value="@../../css/common.css"/><URL value="@../../css/user.css"/><URL value="@../../css/chat.css"/></stylesheets>
 </VBox>

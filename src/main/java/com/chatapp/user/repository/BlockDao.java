@@ -20,9 +20,7 @@ public final class BlockDao {
 
     public BlockResult addBlock(Connection connection, long blockerId, long blockedId) throws SQLException {
         validateIds(blockerId, blockedId);
-        lockUsers(connection, blockerId, blockedId);
-
-        if (!activeUser(connection, blockerId) || !activeUser(connection, blockedId)) {
+        if (!SocialPairDao.lockActiveUsers(connection, blockerId, blockedId)) {
             return BlockResult.TARGET_NOT_FOUND;
         }
 
@@ -37,18 +35,7 @@ public final class BlockDao {
             inserted = statement.executeUpdate() == 1;
         }
 
-        // Blocking is also the point at which the relationship becomes invalid.
-        try (PreparedStatement statement = connection.prepareStatement("""
-                DELETE FROM friendships
-                WHERE user_low_id = LEAST(?, ?)
-                  AND user_high_id = GREATEST(?, ?)
-                """)) {
-            statement.setLong(1, blockerId);
-            statement.setLong(2, blockedId);
-            statement.setLong(3, blockerId);
-            statement.setLong(4, blockedId);
-            statement.executeUpdate();
-        }
+        SocialPairDao.deleteFriendship(connection, blockerId, blockedId);
 
         try (PreparedStatement statement = connection.prepareStatement("""
                 UPDATE friend_requests
@@ -73,7 +60,7 @@ public final class BlockDao {
 
     public boolean removeBlock(Connection connection, long blockerId, long blockedId) throws SQLException {
         validateIds(blockerId, blockedId);
-        lockUsers(connection, blockerId, blockedId);
+        SocialPairDao.lockActiveUsers(connection, blockerId, blockedId);
         if (!activeUser(connection, blockerId)) return false;
 
         try (PreparedStatement statement = connection.prepareStatement("""
@@ -116,24 +103,6 @@ public final class BlockDao {
             }
         }
         return List.copyOf(users);
-    }
-
-    private static void lockUsers(Connection connection, long firstId, long secondId) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement("""
-                SELECT user_id
-                  FROM users
-                 WHERE user_id IN (?, ?)
-                 ORDER BY user_id
-                 FOR UPDATE
-                """)) {
-            statement.setLong(1, firstId);
-            statement.setLong(2, secondId);
-            try (ResultSet result = statement.executeQuery()) {
-                while (result.next()) {
-                    // Consuming the result holds both rows until the transaction ends.
-                }
-            }
-        }
     }
 
     private static boolean activeUser(Connection connection, long userId) throws SQLException {

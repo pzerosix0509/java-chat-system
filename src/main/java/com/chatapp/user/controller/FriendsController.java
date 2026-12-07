@@ -1,7 +1,9 @@
 package com.chatapp.user.controller;
 
 import com.chatapp.user.auth.AuthFailure;
+import com.chatapp.user.service.BlockService;
 import com.chatapp.user.service.FriendService;
+import com.chatapp.user.service.FriendRequestService;
 import com.chatapp.user.session.UserSession;
 import java.util.Locale;
 import java.util.concurrent.CompletionException;
@@ -12,7 +14,9 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
 import javafx.fxml.FXML;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
@@ -24,6 +28,8 @@ import javafx.scene.control.SelectionMode;
 public final class FriendsController implements AutoCloseable {
     @FXML private TextField filterField;
     @FXML private Button refreshButton;
+    @FXML private Button unfriendButton;
+    @FXML private Button blockButton;
     @FXML private Label onlineFriends;
     @FXML private Label statusLabel;
     @FXML private TableView<FriendService.Friend> friendsTable;
@@ -35,8 +41,12 @@ public final class FriendsController implements AutoCloseable {
     private final ObservableList<FriendService.Friend> source = FXCollections.observableArrayList();
     private FilteredList<FriendService.Friend> filtered;
     private FriendService friends;
+    private FriendRequestService requests;
+    private BlockService blocks;
+    private boolean changing;
     private AutoCloseable presenceSubscription;
     private long requestVersion;
+    private boolean closed;
     private java.util.function.LongConsumer openChat = id -> {};
     public void setOpenChat(java.util.function.LongConsumer action) { openChat = action; }
     private Consumer<String> createGroup = username -> { };
@@ -57,6 +67,9 @@ public final class FriendsController implements AutoCloseable {
         filtered = new FilteredList<>(source, friend -> true);
         friendsTable.setItems(filtered);
         friendsTable.getSelectionModel().setSelectionMode(SelectionMode.SINGLE);
+        friendsTable.getSelectionModel().selectedItemProperty().addListener(
+                (observable, previous, selected) -> updateActions());
+        updateActions();
         filterField.textProperty().addListener((observable, oldValue, newValue) -> applyFilter(newValue));
     }
 
@@ -68,14 +81,12 @@ public final class FriendsController implements AutoCloseable {
             return;
         }
         friends = new FriendService(transport);
+        requests = new FriendRequestService(transport);
+        blocks = new BlockService(transport);
         if (presenceSubscription == null) {
-            presenceSubscription = transport.onEvent(event -> {
-                if ("PRESENCE_CHANGED".equals(event.path("event").asText())) {
-                    Platform.runLater(this::loadFriends);
-                }
-            });
+            Runnable refresh = () -> Platform.runLater(this::loadFriends);
+            presenceSubscription = FriendRequestService.watch(transport, refresh, refresh);
         }
-        loadFriends();
     }
 
     public void setCreateGroup(Consumer<String> createGroup) {
@@ -101,7 +112,50 @@ public final class FriendsController implements AutoCloseable {
         else createGroup.accept(selected.username());
     }
 
+    @FXML
+    private void handleUnfriend() {
+        var selected = friendsTable.getSelectionModel().getSelectedItem();
+        if (selected != null && requests != null && !changing) {
+            change(requests.unfriend(selected.userId()));
+        }
+    }
+
+    @FXML
+    private void handleBlock() {
+        var selected = friendsTable.getSelectionModel().getSelectedItem();
+        if (selected == null || blocks == null || changing) return;
+        var confirmation = new Alert(Alert.AlertType.CONFIRMATION);
+        confirmation.setTitle("Block người dùng");
+        confirmation.setHeaderText("Block @" + selected.username() + "?");
+        confirmation.setContentText("Thao tác này sẽ hủy kết bạn.");
+        confirmation.showAndWait().filter(ButtonType.OK::equals)
+                .ifPresent(button -> change(blocks.blockUser(selected.userId())));
+    }
+
+    private void change(java.util.concurrent.CompletableFuture<Void> operation) {
+        changing = true;
+        updateActions();
+        operation.whenCompleteAsync((ignored, failure) -> {
+            if (closed) return;
+            changing = false;
+            if (failure == null) {
+                friendsTable.getSelectionModel().clearSelection();
+                loadFriends();
+            } else {
+                statusLabel.setText(AuthFailure.message(failure));
+            }
+            updateActions();
+        }, Platform::runLater);
+    }
+
+    private void updateActions() {
+        boolean disabled = changing || friendsTable.getSelectionModel().isEmpty();
+        unfriendButton.setDisable(disabled);
+        blockButton.setDisable(disabled);
+    }
+
     private void loadFriends() {
+        if (closed) return;
         if (friends == null) {
             onShow();
             if (friends == null) return;
@@ -110,7 +164,7 @@ public final class FriendsController implements AutoCloseable {
         refreshButton.setDisable(true);
         statusLabel.setText("Đang tải danh sách bạn bè…");
         friends.listFriends().whenCompleteAsync((result, failure) -> {
-            if (version != requestVersion) return;
+            if (closed || version != requestVersion) return;
             refreshButton.setDisable(false);
             if (failure != null) {
                 statusLabel.setText(AuthFailure.message(unwrap(failure)));
@@ -144,6 +198,7 @@ public final class FriendsController implements AutoCloseable {
     }
 
     @Override public void close() {
+        closed = true;
         if (presenceSubscription != null) {
             try { presenceSubscription.close(); } catch (Exception ignored) { }
             presenceSubscription = null;

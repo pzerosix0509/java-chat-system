@@ -2,6 +2,7 @@ package com.chatapp.user.controller;
 
 import com.chatapp.user.auth.AuthFailure;
 import com.chatapp.user.service.FriendService;
+import com.chatapp.user.service.FriendRequestService;
 import com.chatapp.user.session.UserSession;
 import java.util.Locale;
 import java.util.concurrent.CompletionException;
@@ -34,6 +35,7 @@ public final class OnlineFriendsController implements AutoCloseable {
     private FriendService friends;
     private AutoCloseable presenceSubscription;
     private long requestVersion;
+    private boolean closed;
     private java.util.function.LongConsumer openChat = id -> {};
     public void setOpenChat(java.util.function.LongConsumer action) { openChat = action; }
     private Consumer<String> createGroup = username -> { };
@@ -57,13 +59,9 @@ public final class OnlineFriendsController implements AutoCloseable {
         }
         friends = new FriendService(transport);
         if (presenceSubscription == null) {
-            presenceSubscription = transport.onEvent(event -> {
-                if ("PRESENCE_CHANGED".equals(event.path("event").asText())) {
-                    Platform.runLater(this::loadFriends);
-                }
-            });
+            Runnable refresh = () -> Platform.runLater(this::loadFriends);
+            presenceSubscription = FriendRequestService.watch(transport, refresh, refresh);
         }
-        loadFriends();
     }
 
     public void setCreateGroup(Consumer<String> createGroup) {
@@ -90,6 +88,7 @@ public final class OnlineFriendsController implements AutoCloseable {
     }
 
     private void loadFriends() {
+        if (closed) return;
         if (friends == null) {
             onShow();
             if (friends == null) return;
@@ -98,7 +97,7 @@ public final class OnlineFriendsController implements AutoCloseable {
         refreshButton.setDisable(true);
         statusLabel.setText("Đang tải…");
         friends.listFriends().whenCompleteAsync((result, failure) -> {
-            if (version != requestVersion) return;
+            if (closed || version != requestVersion) return;
             refreshButton.setDisable(false);
             if (failure != null) {
                 statusLabel.setText(AuthFailure.message(unwrap(failure)));
@@ -124,6 +123,7 @@ public final class OnlineFriendsController implements AutoCloseable {
     }
 
     @Override public void close() {
+        closed = true;
         if (presenceSubscription != null) {
             try { presenceSubscription.close(); } catch (Exception ignored) { }
             presenceSubscription = null;

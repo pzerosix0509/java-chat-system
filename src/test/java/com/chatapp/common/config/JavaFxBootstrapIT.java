@@ -6,13 +6,20 @@ import com.chatapp.admin.AdminApp;
 import com.chatapp.user.UserApp;
 import com.chatapp.user.navigation.UserNavigator;
 import com.chatapp.user.navigation.UserRoute;
+import com.chatapp.user.service.FriendRequestService.Incoming;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import javafx.application.Platform;
+import javafx.collections.ObservableList;
+import javafx.collections.transformation.FilteredList;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
+import javafx.scene.control.Button;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextField;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -93,6 +100,7 @@ class JavaFxBootstrapIT {
             for (UserRoute route : List.of(
                  UserRoute.CHAT,
                  UserRoute.FRIENDS,
+                 UserRoute.FRIEND_REQUESTS,
                  UserRoute.ONLINE_FRIENDS,
                  UserRoute.SEARCH_USERS,
                  UserRoute.GROUPS,
@@ -104,6 +112,41 @@ class JavaFxBootstrapIT {
                 Parent page = UserNavigator.createLoader(route.getFxmlPath()).load();
                 assertNotNull(page, "FXML failed: " + route.getFxmlPath());
             }
+        });
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void friendRequestPageFiltersUsernameAndFullNameAndTracksSelection() throws Exception {
+        onFxThread(() -> {
+            var loader = UserNavigator.createLoader(UserRoute.FRIEND_REQUESTS.getFxmlPath());
+            loader.load();
+            var table = (TableView<Incoming>) loader.getNamespace().get("requestsTable");
+            var filter = (TextField) loader.getNamespace().get("filterField");
+            var accept = (Button) loader.getNamespace().get("acceptButton");
+            var reject = (Button) loader.getNamespace().get("rejectButton");
+            var sent = OffsetDateTime.parse("2026-12-01T09:00:00+07:00");
+            var first = new Incoming(1, 2, "account_one", "Nguyễn An", sent);
+            var second = new Incoming(2, 3, "account_two", "Trần Bình", sent);
+            var filtered = (FilteredList<Incoming>) table.getItems();
+            var source = (ObservableList<Incoming>) filtered.getSource();
+            source.setAll(first, second);
+
+            filter.setText("  NGUYỄN  ");
+            assertEquals(List.of(first), table.getItems());
+            assertTrue(accept.isDisabled());
+            table.getSelectionModel().select(first);
+            assertFalse(accept.isDisabled());
+            assertFalse(reject.isDisabled());
+
+            filter.setText("ACCOUNT_TWO");
+            assertEquals(List.of(second), table.getItems());
+            filter.setText("no match");
+            assertTrue(table.getItems().isEmpty());
+            assertTrue(accept.isDisabled());
+            assertTrue(reject.isDisabled());
+            filter.clear();
+            assertEquals(List.of(first, second), table.getItems());
         });
     }
 
