@@ -10,7 +10,9 @@ import com.chatapp.user.auth.AuthValidation;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -90,22 +92,20 @@ final class PasswordResetHandler implements AutoCloseable {
     private ObjectNode confirm(ObjectNode payload) throws Protocol.Failure {
         if (secrets == null) throw new Protocol.Failure("RESET_UNAVAILABLE", "Khôi phục qua email đang tạm ngừng.");
         String otp = payload.path("otp").textValue();
-        String input = payload.path("requestId").textValue();
-        if (otp == null || !otp.matches("[0-9]{6}") || input == null || input.length() != 36) throw invalid();
-        UUID id;
-        try {
-            id = UUID.fromString(input);
-        } catch (IllegalArgumentException malformed) {
-            throw invalid();
-        }
+        if (otp == null || !otp.matches("[0-9]{6}")) throw invalid();
+        List<UUID> ids = readRequestIds(payload);
+        String suppliedEmail = payload.path("email").textValue();
+        if (payload.has("email") && !AuthValidation.validEmail(suppliedEmail)) throw invalid();
+        if (ids.size() > 1 && suppliedEmail == null) throw invalid();
 
         if (!confirmations.tryAcquire()) throw new Protocol.Failure("BUSY", "Máy chủ đang xử lý. Vui lòng thử lại.");
         try {
-            String email = database.inTransaction(db -> PasswordResetRepository.findEmail(db, id));
+            String email = suppliedEmail != null ? suppliedEmail
+                : database.inTransaction(db -> PasswordResetRepository.findEmail(db, ids.getFirst()));
             if (email == null) throw invalid();
 
             synchronized (accountLock(email)) {
-                var account = claim(email, id, otp);
+                var account = claim(email, ids, otp);
                 if (account == null) throw invalid();
                 String password = secrets.password();
                 String encoded = passwords.hash(password);
@@ -130,13 +130,35 @@ final class PasswordResetHandler implements AutoCloseable {
         }
     }
 
-    private PasswordResetRepository.Account claim(String email, UUID id, String otp) throws SQLException {
+    private static List<UUID> readRequestIds(ObjectNode payload) throws Protocol.Failure {
+        List<UUID> ids = new ArrayList<>();
+        ids.add(parseRequestId(payload.path("requestId").textValue()));
+        var previous = payload.get("previousRequestIds");
+        if (previous != null) {
+            if (!previous.isArray() || previous.size() >= DomainRequest.ResetConfirm.MAX_REQUEST_IDS) throw invalid();
+            for (var id : previous) ids.add(parseRequestId(id.textValue()));
+        }
+        return ids;
+    }
+
+    private static UUID parseRequestId(String input) throws Protocol.Failure {
+        if (input == null || input.length() != 36) throw invalid();
+        try {
+            return UUID.fromString(input);
+        } catch (IllegalArgumentException malformed) {
+            throw invalid();
+        }
+    }
+
+    private PasswordResetRepository.Account claim(String email, List<UUID> ids, String otp) throws SQLException {
         return database.inTransaction(db -> {
             var account = PasswordResetRepository.findAccount(db, email, true);
             if (account == null) return null;
-            var challenge = PasswordResetRepository.findChallenge(db, account, id);
+            var challenge = PasswordResetRepository.findChallenge(db, account, ids);
             var now = clock.instant();
-            if (challenge == null || !now.isBefore(challenge.expiresAt()) || !limits.canGuess(email, id, now)) return null;
+            if (challenge == null || !now.isBefore(challenge.expiresAt())) return null;
+            UUID id = challenge.requestId();
+            if (!limits.canGuess(email, id, now)) return null;
             if (!secrets.matches(id, challenge, otp)) {
                 if (limits.failedGuess(email, id, now)) PasswordResetRepository.consume(db, id);
                 return null;

@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
@@ -26,9 +27,11 @@ public final class PasswordResetService {
                 result.path("retryAfterSeconds").asInt(60), result.path("queued").asBoolean()));
     }
 
-    public CompletableFuture<Void> confirmOtp(String id, String otp) {
-        return request(DomainRequest.AUTH_RESET_CONFIRM, Protocol.object().put("requestId", id).put("otp", otp))
-            .thenApply(ignored -> null);
+    public CompletableFuture<Void> confirmOtp(String email, List<String> requestIds, String otp) {
+        var payload = Protocol.object().put("requestId", requestIds.getFirst()).put("email", email).put("otp", otp);
+        var previous = payload.putArray("previousRequestIds");
+        requestIds.stream().skip(1).forEach(previous::add);
+        return request(DomainRequest.AUTH_RESET_CONFIRM, payload).thenApply(ignored -> null);
     }
 
     private CompletableFuture<JsonNode> request(DomainRequest type, ObjectNode payload) {

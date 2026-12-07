@@ -69,6 +69,9 @@ public final class AuthValidation {
         }
         var problem = validateNewPassword(newPassword);
         if (problem.isPresent()) return problem;
+        if (currentPassword.equals(newPassword)) {
+            return Optional.of("Mật khẩu mới phải khác mật khẩu hiện tại.");
+        }
         if (!newPassword.equals(confirmation)) {
             return Optional.of("Mật khẩu xác nhận không khớp.");
         }
