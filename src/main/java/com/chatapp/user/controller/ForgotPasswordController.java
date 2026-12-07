@@ -1,5 +1,6 @@
 package com.chatapp.user.controller;
 
+import com.chatapp.common.network.DomainRequest;
 import com.chatapp.user.auth.AuthFailure;
 import com.chatapp.user.auth.AuthValidation;
 import com.chatapp.user.navigation.UserNavigator;
@@ -9,6 +10,9 @@ import com.chatapp.user.session.UserSession;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
 import java.util.concurrent.CompletionException;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -25,7 +29,7 @@ import javafx.stage.Stage;
 public final class ForgotPasswordController {
     private final PasswordResetService service = new PasswordResetService();
     private final Timeline timer = new Timeline(new KeyFrame(javafx.util.Duration.seconds(1), ignored -> updateCountdown()));
-    private String requestId;
+    private final Deque<String> requestIds = new ArrayDeque<>();
     private String email;
     private Instant resendAt = Instant.EPOCH;
     private boolean busy;
@@ -74,9 +78,10 @@ public final class ForgotPasswordController {
                 return;
             }
             resendAt = Instant.now().plusSeconds(request.retryAfterSeconds());
-            if (request.queued() || requestId == null) {
-                requestId = request.id();
-                otpField.clear();
+            // Queue admission does not tell us whether the older code was replaced.
+            if (request.queued() || requestIds.isEmpty()) {
+                requestIds.addFirst(request.id());
+                if (requestIds.size() > DomainRequest.ResetConfirm.MAX_REQUEST_IDS) requestIds.removeLast();
             }
             emailForm.setVisible(false);
             emailForm.setManaged(false);
@@ -85,7 +90,9 @@ public final class ForgotPasswordController {
             sendButton.setDefaultButton(false);
             confirmButton.setDefaultButton(true);
             confirmButton.setDisable(false);
-            statusLabel.setText("Nếu email đủ điều kiện, bạn sẽ nhận được mã có hiệu lực trong 5 phút.");
+            statusLabel.setText(requestIds.size() > 1
+                ? "Nếu nhận được mã mới, hãy dùng mã mới nhất. Nếu chưa nhận, bạn có thể thử mã trước còn hạn."
+                : "Nếu email đủ điều kiện, bạn sẽ nhận được mã có hiệu lực trong 5 phút.");
             otpField.requestFocus();
             timer.play();
             updateCountdown();
@@ -93,7 +100,7 @@ public final class ForgotPasswordController {
     }
 
     @FXML private void handleConfirm() {
-        if (busy || requestId == null) return;
+        if (busy || requestIds.isEmpty()) return;
         String otp = otpField.getText();
         if (!otp.matches("[0-9]{6}")) {
             statusLabel.setText("Nhập đủ 6 chữ số trong email.");
@@ -101,7 +108,7 @@ public final class ForgotPasswordController {
         }
         setBusy(true);
         statusLabel.setText("Đang xác minh mã…");
-        service.confirmOtp(requestId, otp).whenCompleteAsync((ignored, error) -> {
+        service.confirmOtp(email, List.copyOf(requestIds), otp).whenCompleteAsync((ignored, error) -> {
             if (!isCurrentScene()) return;
             setBusy(false);
             if (error == null) {
@@ -112,7 +119,7 @@ public final class ForgotPasswordController {
             Throwable cause = error instanceof CompletionException ? error.getCause() : error;
             if (cause instanceof AuthFailure failure &&
                     ("RESET_RETRY_REQUIRED".equals(failure.code()) || "NETWORK".equals(failure.code()))) {
-                requestId = null;
+                requestIds.clear();
                 confirmButton.setDisable(true);
             }
             otpField.clear();
@@ -139,7 +146,7 @@ public final class ForgotPasswordController {
         emailField.setDisable(busy);
         otpField.setDisable(busy);
         sendButton.setDisable(busy);
-        confirmButton.setDisable(busy || requestId == null);
+        confirmButton.setDisable(busy || requestIds.isEmpty());
         progress.setVisible(busy);
         progress.setManaged(busy);
         updateCountdown();

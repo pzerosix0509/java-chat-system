@@ -38,6 +38,8 @@ class AccountAuthIT {
     private PasswordResetHandler resets;
     private final java.util.concurrent.BlockingQueue<String> resetMail = new java.util.concurrent.LinkedBlockingQueue<>();
     private volatile boolean rejectPasswordMail;
+    private volatile com.chatapp.server.mail.MailGateway.Result resendOutcome;
+    private final java.util.concurrent.BlockingQueue<String> rejectedOtpMail = new java.util.concurrent.LinkedBlockingQueue<>();
     private java.util.concurrent.CountDownLatch sendingPassword;
     private java.util.concurrent.CountDownLatch releasePassword;
     private final java.util.concurrent.atomic.AtomicLong seconds = new java.util.concurrent.atomic.AtomicLong();
@@ -76,6 +78,10 @@ class AccountAuthIT {
                         return com.chatapp.server.mail.MailGateway.Result.UNKNOWN;
                     }
                 }
+            }
+            if (subject.contains("Mã xác minh") && resendOutcome != null) {
+                rejectedOtpMail.add(recipient);
+                return resendOutcome;
             }
             resetMail.add(body);
             return com.chatapp.server.mail.MailGateway.Result.ACCEPTED;
@@ -118,7 +124,7 @@ class AccountAuthIT {
         String otp = awaitOtp(replacement);
         assertEquals("OTP_INVALID_OR_EXPIRED", resetFailure(original, previousOtp));
         assertNotEquals(otp, value("SELECT token_hash FROM password_reset_tokens WHERE request_id = '" + replacement + "'"));
-        var first = CompletableFuture.supplyAsync(() -> resetFailure(replacement, otp));
+        var first = CompletableFuture.supplyAsync(() -> confirmRecentRequests(replacement, original, otp));
         var second = CompletableFuture.supplyAsync(() -> resetFailure(replacement, otp));
         assertEquals(java.util.Set.of("OK", "OTP_INVALID_OR_EXPIRED"), java.util.Set.of(first.join(), second.join()));
         String password = resetMail.poll(5, TimeUnit.SECONDS).lines().findFirst().orElseThrow().split(": ", 2)[1];
@@ -126,6 +132,19 @@ class AccountAuthIT {
         assertThrows(Protocol.Failure.class, () -> auth.requireUserId(account.sessionToken()));
         assertEquals("INVALID_CREDENTIALS", rejection(() -> login(EMAIL, PASSWORD)));
         assertEquals(account.userId(), login(EMAIL, password).userId());
+    }
+
+    @Test void rejectedResendLeavesPreviousOtpUsableFromSameForm() throws Exception {
+        register("Tester", EMAIL);
+        String original = requestReset(EMAIL);
+        String otp = awaitOtp(original);
+        seconds.addAndGet(60);
+        resendOutcome = com.chatapp.server.mail.MailGateway.Result.REJECTED;
+        String rejected = requestReset(EMAIL);
+        assertEquals(EMAIL, rejectedOtpMail.poll(5, TimeUnit.SECONDS));
+        assertEquals("OK", confirmRecentRequests(rejected, original, otp));
+        assertNotNull(resetMail.poll(5, TimeUnit.SECONDS));
+        assertEquals("0", value("SELECT count(*) FROM password_reset_tokens WHERE request_id = '" + rejected + "'"));
     }
 
     @Test void resetMailFailureAndExpiryKeepExistingPasswordAndSession() throws Exception {
@@ -254,9 +273,19 @@ class AccountAuthIT {
         return body.lines().findFirst().orElseThrow().split(": ", 2)[1];
     }
 
+    private String confirmRecentRequests(String latest, String previous, String otp) {
+        var payload = Protocol.object().put("requestId", latest).put("otp", otp).put("email", EMAIL);
+        payload.putArray("previousRequestIds").add(previous);
+        return resetFailure(payload);
+    }
+
     private String resetFailure(String id, String otp) {
+        return resetFailure(Protocol.object().put("requestId", id).put("otp", otp));
+    }
+
+    private String resetFailure(com.fasterxml.jackson.databind.node.ObjectNode payload) {
         try (var wire = new ChatClient("127.0.0.1", port, TIMEOUT)) {
-            wire.request("AUTH_RESET_CONFIRM", Protocol.object().put("requestId", id).put("otp", otp), TIMEOUT).join();
+            wire.request("AUTH_RESET_CONFIRM", payload, TIMEOUT).join();
             return "OK";
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
@@ -303,6 +332,8 @@ class AccountAuthIT {
 
             assertEquals("INVALID_CREDENTIALS", passwordChangeFailure(wire, "wrong password", next));
             assertEquals("VALIDATION", passwordChangeFailure(wire, PASSWORD, "short"));
+            assertEquals("VALIDATION", passwordChangeFailure(wire, PASSWORD, PASSWORD));
+            assertEquals("INVALID_CREDENTIALS", passwordChangeFailure(wire, "other password", "other password"));
             assertEquals(previousHash, value("SELECT password_hash FROM users"));
             assertEquals(replaced.userId(), auth.requireUserId(current));
 

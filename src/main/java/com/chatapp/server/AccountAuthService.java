@@ -58,7 +58,7 @@ public final class AccountAuthService {
         return sessions;
     }
 
-    private enum PasswordChangeResult { CHANGED, INVALID_SESSION, FORBIDDEN, WRONG_PASSWORD }
+    private enum PasswordChangeResult { CHANGED, INVALID_SESSION, FORBIDDEN, WRONG_PASSWORD, SAME_PASSWORD }
 
     private void changePassword(long userId, UUID sessionKey, ObjectNode payload) throws Protocol.Failure {
         String current = text(payload, "currentPassword");
@@ -77,6 +77,7 @@ public final class AccountAuthService {
             }
             if (!AccountRepository.hasUserRole(db, userId)) return PasswordChangeResult.FORBIDDEN;
             if (!passwords.verify(current, hash)) return PasswordChangeResult.WRONG_PASSWORD;
+            if (current.equals(next)) return PasswordChangeResult.SAME_PASSWORD;
 
             AccountRepository.updatePasswordHash(db, userId, passwords.hash(next));
             AccountRepository.endSessions(db, userId);
@@ -88,6 +89,7 @@ public final class AccountAuthService {
             case INVALID_SESSION -> throw SessionCredential.invalid();
             case FORBIDDEN -> throw new Protocol.Failure("FORBIDDEN", "Cần quyền User để đổi mật khẩu.");
             case WRONG_PASSWORD -> throw new Protocol.Failure("INVALID_CREDENTIALS", "Mật khẩu hiện tại không đúng.");
+            case SAME_PASSWORD -> throw new Protocol.Failure("VALIDATION", "Mật khẩu mới phải khác mật khẩu hiện tại.");
         }
     }
 

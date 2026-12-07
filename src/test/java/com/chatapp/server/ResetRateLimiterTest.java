@@ -40,7 +40,7 @@ class ResetRateLimiterTest {
         var secrets = new ResetSecrets("test-secret-with-enough-characters");
         var account = new PasswordResetRepository.Account(1, "example@example.test", "hash");
         UUID id = UUID.randomUUID();
-        var challenge = new PasswordResetRepository.Challenge(account, secrets.encode(id, account, "000042"), start);
+        var challenge = new PasswordResetRepository.Challenge(id, account, secrets.encode(id, account, "000042"), start);
         assertTrue(secrets.matches(id, challenge, "000042"));
         assertFalse(secrets.matches(UUID.randomUUID(), challenge, "000042"));
         assertFalse(secrets.matches(id, challenge, "000043"));

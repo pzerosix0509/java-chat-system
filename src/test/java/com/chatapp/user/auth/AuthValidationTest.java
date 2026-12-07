@@ -14,6 +14,8 @@ class AuthValidationTest {
         assertTrue(AuthValidation.validatePasswordChange("current", "1234567", "1234567").isPresent());
         assertTrue(AuthValidation.validatePasswordChange("current", " 12345678 ", "12345678").isPresent());
         assertTrue(AuthValidation.validatePasswordChange("current", "12345678", null).isPresent());
+        assertTrue(AuthValidation.validatePasswordChange("12345678", "12345678", "12345678").isPresent());
+        assertTrue(AuthValidation.validatePasswordChange("12345678", "12345678 ", "12345678 ").isEmpty());
         assertTrue(AuthValidation.validatePasswordChange("current", "12345678", "12345678").isEmpty());
         assertTrue(AuthValidation.validatePasswordChange(" current ", " 12345678 ", " 12345678 ").isEmpty());
     }

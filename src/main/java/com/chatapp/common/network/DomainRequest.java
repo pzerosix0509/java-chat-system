@@ -1,5 +1,7 @@
 package com.chatapp.common.network;
 
+import java.util.List;
+
 /** Reserved v1 request types and wire payloads. Services register handlers separately. */
 public enum DomainRequest {
     AUTH_LOGIN(Login.class), AUTH_REGISTER(Register.class), AUTH_LOGOUT(Logout.class), AUTH_PROFILE_GET(ProfileGet.class), AUTH_PROFILE_UPDATE(ProfileUpdateRequest.class),
@@ -27,7 +29,10 @@ public enum DomainRequest {
     public record Logout(String sessionToken) {}
     public record PasswordChange(String currentPassword, String newPassword) {}
     public record ResetRequest(String email) {}
-    public record ResetConfirm(String requestId, String otp) {}
+    public record ResetConfirm(String requestId, String otp, String email, List<String> previousRequestIds) {
+        // One five-minute code plus requests sent during its lifetime at one-minute intervals.
+        public static final int MAX_REQUEST_IDS = 6;
+    }
     public record ProfileGet() {}
     public record ProfileUpdateRequest(String fullName, String address, String birthDate, String gender, String email) {}
     public record UserId(long userId) {}

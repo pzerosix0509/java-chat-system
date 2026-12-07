@@ -13,9 +13,9 @@ This checklist covers [AUTH-02 #19](https://github.com/pzerosix0509/java-chat-sy
 
 | QA case | Steps and expected result |
 |---|---|
-| TC-QAPROFILE-001 | Sign in as A, update A's profile and verify it persists after restarting the server. A duplicate email is rejected. Change the signed-in password and verify the old password and previous sessions lose access. |
+| TC-QAPROFILE-001 | Sign in as A, update A's profile and verify it persists after restarting the server. A duplicate email is rejected. Try reusing the current password and verify the existing session stays active. Change to a different password and verify the old password and previous sessions lose access. |
 | TC-QAPROFILE-002 | Open Forgot password, submit the test email, read the six-digit OTP and enter it. Check the second email, return to Login and sign in with its password. Check that the old password and old token fail. |
-| TC-QAPROFILE-003 | On a disposable fixture, simulate failed SMTP authentication, connection failure and a delivery timeout. A failed second message leaves the current password and session usable while the OTP is retired. Check the console for outcome codes and absence of OTP values, message bodies, passwords and SMTP credentials. |
+| TC-QAPROFILE-003 | On a disposable fixture, simulate failed SMTP authentication, connection failure and a delivery timeout. If resending the first message fails, confirm with the previous unexpired OTP on the same form. A successful resend retires the previous OTP only when the replacement is saved. A failed second message leaves the current password and session usable while the OTP is retired. Check the console for outcome codes and absence of OTP values, message bodies, passwords and SMTP credentials. |
 
 Issuance uses per-email and per-IP limits. Confirmation uses per-code and per-email limits. The counters reset on server restart. PostgreSQL stores a request UUID and OTP HMAC. Confirmation reserves a valid OTP before attempting the second email. The final transaction updates the password hash and ends old sessions.
 

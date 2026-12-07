@@ -5,11 +5,12 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 
 final class PasswordResetRepository {
     record Account(long id, String email, String hash) {}
-    record Challenge(Account account, String encoded, Instant expiresAt) {}
+    record Challenge(UUID requestId, Account account, String encoded, Instant expiresAt) {}
 
     static Account findAccount(Connection db, String email, boolean lock) throws SQLException {
         String sql = """
@@ -40,17 +41,21 @@ final class PasswordResetRepository {
         }
     }
 
-    static Challenge findChallenge(Connection db, Account account, UUID requestId) throws SQLException {
+    static Challenge findChallenge(Connection db, Account account, List<UUID> requestIds) throws SQLException {
+        var ids = db.createArrayOf("uuid", requestIds.toArray(UUID[]::new));
         try (var query = db.prepareStatement("""
-                SELECT token_hash, expires_at FROM password_reset_tokens
-                WHERE request_id = ? AND user_id = ? AND used_at IS NULL FOR UPDATE
+                SELECT request_id, token_hash, expires_at FROM password_reset_tokens
+                WHERE request_id = ANY (?) AND user_id = ? AND used_at IS NULL
+                ORDER BY created_at DESC, reset_id DESC LIMIT 1 FOR UPDATE
                 """)) {
-            query.setObject(1, requestId);
+            query.setArray(1, ids);
             query.setLong(2, account.id());
             try (var rows = query.executeQuery()) {
-                return rows.next() ? new Challenge(account, rows.getString(1),
-                    rows.getObject(2, OffsetDateTime.class).toInstant()) : null;
+                return rows.next() ? new Challenge(rows.getObject(1, UUID.class), account, rows.getString(2),
+                    rows.getObject(3, OffsetDateTime.class).toInstant()) : null;
             }
+        } finally {
+            ids.free();
         }
     }
 
