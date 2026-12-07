@@ -6,6 +6,8 @@ import java.util.List;
 public enum DomainRequest {
     AUTH_LOGIN(Login.class), AUTH_REGISTER(Register.class), AUTH_LOGOUT(Logout.class), AUTH_PROFILE_GET(ProfileGet.class), AUTH_PROFILE_UPDATE(ProfileUpdateRequest.class),
     USER_GET(UserId.class), USER_SEARCH(SearchUsers.class), FRIEND_REQUEST(UserId.class),
+    FRIEND_REQUESTS_LIST(ProfileGet.class), FRIEND_ACCEPT(FriendRequestId.class),
+    FRIEND_REJECT(FriendRequestId.class), FRIEND_REMOVE(UserId.class),
     BLOCK_ADD(UserId.class), BLOCK_REMOVE(UserId.class), BLOCK_LIST(ProfileGet.class),
     AUTH_PASSWORD_CHANGE(PasswordChange.class),
     AUTH_RESET_REQUEST(ResetRequest.class), AUTH_RESET_CONFIRM(ResetConfirm.class),
@@ -36,6 +38,7 @@ public enum DomainRequest {
     public record ProfileGet() {}
     public record ProfileUpdateRequest(String fullName, String address, String birthDate, String gender, String email) {}
     public record UserId(long userId) {}
+    public record FriendRequestId(long requestId) {}
     public record SearchUsers(String keyword, int page, int pageSize) {}
     public record Send(long conversationId, String clientMessageId, String text) {}
     public record Sync(long conversationId, Long afterMessageId, int limit) {}

@@ -24,21 +24,7 @@ public final class MessageDao {
 
     public void authorize(Connection db, long actor, UUID session, long other) throws SQLException {
         if (actor == other || actor <= 0 || other <= 0) throw forbidden();
-        // Same lock order as BlockDao. Login, account lock and password reset also lock users.
-        // This serializes concurrent opens/sends, block changes and session revocation.
-        try (var query = db.prepareStatement(
-                "SELECT user_id, status FROM users WHERE user_id IN (?,?) ORDER BY user_id FOR UPDATE")) {
-            query.setLong(1, actor);
-            query.setLong(2, other);
-            int count = 0;
-            try (var rows = query.executeQuery()) {
-                while (rows.next()) {
-                    if (!"ACTIVE".equals(rows.getString(2))) throw forbidden();
-                    count++;
-                }
-            }
-            if (count != 2) throw forbidden();
-        }
+        if (!SocialPairDao.lockActiveUsers(db, actor, other)) throw forbidden();
         requireActiveSession(db, actor, session);
         try (var query = db.prepareStatement("""
                 SELECT count(*) FROM user_roles ur JOIN roles r USING(role_id)
@@ -51,17 +37,7 @@ public final class MessageDao {
                 if (rows.getInt(1) != 2) throw forbidden();
             }
         }
-        try (var query = db.prepareStatement("""
-                SELECT 1 FROM user_blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)
-                """)) {
-            query.setLong(1, actor);
-            query.setLong(2, other);
-            query.setLong(3, other);
-            query.setLong(4, actor);
-            try (var rows = query.executeQuery()) {
-                if (rows.next()) throw new Rejected("BLOCKED");
-            }
-        }
+        if (SocialPairDao.isBlocked(db, actor, other)) throw new Rejected("BLOCKED");
     }
 
     public String conversationType(Connection db, long conversationId) throws SQLException {

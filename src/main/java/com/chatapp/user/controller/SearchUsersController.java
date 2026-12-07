@@ -1,9 +1,10 @@
 package com.chatapp.user.controller;
 
+import com.chatapp.common.constant.FriendRelationship;
 import com.chatapp.common.network.HeartbeatTask;
 import com.chatapp.user.auth.AuthFailure;
-import com.chatapp.user.auth.AuthResult;
 import com.chatapp.user.service.SearchService;
+import com.chatapp.user.service.FriendRequestService;
 import com.chatapp.user.service.BlockService;
 import com.chatapp.user.session.UserSession;
 import com.chatapp.user.UserApp;
@@ -32,6 +33,7 @@ public class SearchUsersController implements AutoCloseable {
     @FXML private Button previousPageButton;
     @FXML private Button nextPageButton;
     @FXML private Button blockButton;
+    @FXML private Button requestButton;
     @FXML private Label statusLabel;
     @FXML private Label pageLabel;
     @FXML private TableView<SearchService.UserResult> usersTable;
@@ -42,6 +44,9 @@ public class SearchUsersController implements AutoCloseable {
     private final UserSession session = UserSession.instance();
     private SearchService search;
     private BlockService blocks;
+    private FriendRequestService requests;
+    private boolean changing;
+    private boolean closed;
     private com.chatapp.user.service.PresenceService presence;
     private AutoCloseable presenceSubscription;
     private Set<Long> onlineFriendIds = Set.of();
@@ -60,13 +65,18 @@ public class SearchUsersController implements AutoCloseable {
         fullNameColumn.setCellValueFactory(cell ->
                 new ReadOnlyStringWrapper(cell.getValue().fullName()));
         statusColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                onlineFriendIds.contains(cell.getValue().userId()) ? "Online" : "Offline"));
+                switch (cell.getValue().relationship()) {
+                    case FRIEND -> onlineFriendIds.contains(cell.getValue().userId()) ? "Bạn bè · Online" : "Bạn bè · Offline";
+                    case OUTGOING -> "Đã gửi lời mời";
+                    case INCOMING -> "Đã nhận lời mời";
+                    case NONE -> "Chưa kết bạn";
+                }));
         previousPageButton.setDisable(true);
         nextPageButton.setDisable(true);
-        blockButton.setDisable(true);
         pageLabel.setText("");
         usersTable.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) ->
-                blockButton.setDisable(newValue == null));
+                updateActions());
+        updateActions();
     }
 
     /** Called by MainLayoutController after this route is loaded. */
@@ -78,17 +88,18 @@ public class SearchUsersController implements AutoCloseable {
             return;
         }
         search = new SearchService(transport);
+        requests = new FriendRequestService(transport);
         presence = new com.chatapp.user.service.PresenceService(transport);
         blocks = UserApp.instance() == null
                 ? new BlockService(transport)
                 : UserApp.instance().blockService();
         statusLabel.setText("");
         if (presenceSubscription == null) {
-            presenceSubscription = transport.onEvent(event -> {
-                if ("PRESENCE_CHANGED".equals(event.path("event").asText())) Platform.runLater(this::refreshPresence);
-            });
+            presenceSubscription = FriendRequestService.watch(transport, () -> Platform.runLater(() -> {
+                refreshPresence();
+                if (!keyword.isEmpty()) requestPage();
+            }), () -> Platform.runLater(this::refreshPresence));
         }
-        refreshPresence();
         searchField.requestFocus();
     }
 
@@ -140,33 +151,44 @@ public class SearchUsersController implements AutoCloseable {
     @FXML
     private void handleBlock() {
         SearchService.UserResult selected = usersTable.getSelectionModel().getSelectedItem();
-        if (selected == null || blocks == null) return;
+        if (selected == null || blocks == null || changing) return;
 
         Alert confirmation = new Alert(Alert.AlertType.CONFIRMATION);
         confirmation.setTitle("Block người dùng");
         confirmation.setHeaderText("Block @" + selected.username() + "?");
         confirmation.setContentText("Người dùng này sẽ không còn xuất hiện trong kết quả tìm kiếm của bạn.");
-        confirmation.showAndWait().filter(button -> button == javafx.scene.control.ButtonType.OK).ifPresent(button -> {
-            blockButton.setDisable(true);
-            statusLabel.setText("Đang block…");
-            blocks.blockUser(selected.userId()).whenCompleteAsync((ignored, failure) -> {
-                if (failure != null) {
-                    blockButton.setDisable(false);
-                    statusLabel.setText(AuthFailure.message(failure));
-                    return;
-                }
-                requestPage();
-            }, Platform::runLater);
-        });
+        confirmation.showAndWait().filter(button -> button == javafx.scene.control.ButtonType.OK)
+                .ifPresent(button -> change(blocks.blockUser(selected.userId())));
     }
 
     @FXML
     private void handleRequestFriend() {
         var selected = usersTable.getSelectionModel().getSelectedItem();
-        statusLabel.setText(selected == null
-                ? "Hãy chọn một người dùng trước."
-                : "Yêu cầu kết bạn với @" + selected.username()
-                        + " sẽ được nối khi SOCIAL-02 (#18) sẵn sàng.");
+        if (selected != null && requests != null && !changing && selected.relationship() == FriendRelationship.NONE) {
+            change(requests.send(selected.userId()));
+        }
+    }
+
+    private void change(java.util.concurrent.CompletableFuture<Void> operation) {
+        changing = true;
+        updateActions();
+        operation.whenCompleteAsync((ignored, failure) -> {
+            if (closed) return;
+            changing = false;
+            if (failure == null) {
+                usersTable.getSelectionModel().clearSelection();
+                if (!keyword.isEmpty()) requestPage();
+            } else {
+                statusLabel.setText(AuthFailure.message(failure));
+            }
+            updateActions();
+        }, Platform::runLater);
+    }
+
+    private void updateActions() {
+        var selected = usersTable.getSelectionModel().getSelectedItem();
+        blockButton.setDisable(changing || selected == null);
+        requestButton.setDisable(changing || selected == null || selected.relationship() != FriendRelationship.NONE);
     }
 
     @FXML
@@ -184,6 +206,7 @@ public class SearchUsersController implements AutoCloseable {
     }
 
     private void requestPage() {
+        if (closed) return;
         if (search == null) {
             onShow();
             if (search == null) return;
@@ -192,7 +215,7 @@ public class SearchUsersController implements AutoCloseable {
         long version = ++requestVersion;
         setLoading(true);
         search.searchUsers(keyword, page, PAGE_SIZE).whenCompleteAsync((result, failure) -> {
-            if (version != requestVersion) return;
+            if (closed || version != requestVersion) return;
             setLoading(false);
             if (failure != null) {
                 Throwable cause = unwrap(failure);
@@ -205,9 +228,14 @@ public class SearchUsersController implements AutoCloseable {
                 return;
             }
 
+            if (result.users().isEmpty() && page > 0) {
+                page--;
+                requestPage();
+                return;
+            }
             usersTable.setItems(FXCollections.observableArrayList(result.users()));
             usersTable.refresh();
-            blockButton.setDisable(usersTable.getSelectionModel().getSelectedItem() == null);
+            updateActions();
             hasNext = result.hasNext();
             pageLabel.setText("Trang " + (result.page() + 1)
                     + " · " + result.users().size() + "/" + result.total());
@@ -226,9 +254,9 @@ public class SearchUsersController implements AutoCloseable {
     }
 
     private void refreshPresence() {
-        if (presence == null) return;
+        if (closed || presence == null) return;
         presence.onlineFriendIds().whenCompleteAsync((ids, failure) -> {
-            if (failure == null) {
+            if (!closed && failure == null) {
                 onlineFriendIds = new HashSet<>(ids);
                 usersTable.refresh();
             }
@@ -236,6 +264,7 @@ public class SearchUsersController implements AutoCloseable {
     }
 
     @Override public void close() {
+        closed = true;
         if (presenceSubscription != null) {
             try { presenceSubscription.close(); } catch (Exception ignored) { }
             presenceSubscription = null;

@@ -32,6 +32,8 @@
     <HBox spacing="10">
         <Button text="Mở chat" onAction="#handleChat"/>
         <Button text="Thêm vào nhóm" onAction="#handleCreateGroup"/>
+        <Button fx:id="unfriendButton" text="Hủy kết bạn" onAction="#handleUnfriend"/>
+        <Button fx:id="blockButton" text="Block" onAction="#handleBlock"/>
     </HBox>
     <stylesheets>
         <URL value="@../../css/common.css"/>

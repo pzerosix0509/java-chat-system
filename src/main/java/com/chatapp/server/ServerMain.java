@@ -35,7 +35,8 @@ public final class ServerMain {
                 java.time.Duration.ofSeconds(config.server().presenceTimeoutSeconds()), java.time.Clock.systemUTC());
             new UserProfileHandler(accountAuth, database).registerHandlers(router);
             new SearchHandler(accountAuth, new SearchService(database)).registerHandlers(router);
-            new BlockHandler(accountAuth, new BlockService(database)).registerHandlers(router);
+            new BlockHandler(accountAuth, new BlockService(database), sessions).registerHandlers(router);
+            new FriendshipHandler(accountAuth, new FriendshipService(database), sessions).registerHandlers(router);
             new SpamReportHandler(accountAuth, new SpamReportService(database)).registerHandlers(router);
             new LlmHandler(accountAuth, new LlmService(database, config.llm())).registerHandlers(router);
             var chat = new ChatService(database);

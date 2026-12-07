@@ -256,6 +256,9 @@ public class MainLayoutController {
                 groupChatController.onShow();
             }
             if (loader.getController() instanceof AutoCloseable closeable) pageLifecycle = closeable;
+            if (loader.getController() instanceof FriendRequestsController friendRequestsController) {
+                friendRequestsController.onShow();
+            }
             if (loader.getController() instanceof BlockedUsersController blockedUsersController) {
                 blockedUsersController.onShow();
             }

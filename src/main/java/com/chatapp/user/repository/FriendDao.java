@@ -1,5 +1,6 @@
 package com.chatapp.user.repository;
 
+import com.chatapp.common.constant.FriendRelationship;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -12,7 +13,7 @@ public final class FriendDao {
     private static final int MAX_PAGE_SIZE = 50;
 
     /** A public user row; private account fields are deliberately not selected. */
-    public record UserRow(long userId, String username, String fullName) {
+    public record UserRow(long userId, String username, String fullName, FriendRelationship relationship) {
     }
 
     /** A page of user search results. Pages are zero-based. */
@@ -56,19 +57,24 @@ public final class FriendDao {
             throw new IllegalArgumentException("page is too large", failure);
         }
         String sql = """
-                SELECT u.user_id, u.username, u.full_name, COUNT(*) OVER() AS result_count
+                SELECT u.user_id, u.username, u.full_name, COUNT(*) OVER() AS result_count,
+                """ + FriendRequestDao.RELATIONSHIP + """
+                    AS relationship
                 FROM users u
+                CROSS JOIN LATERAL (SELECT actor, LEAST(actor, u.user_id) AS low,
+                    GREATEST(actor, u.user_id) AS high FROM (VALUES (?::bigint)) AS viewer(actor)) pair
+                """ + FriendRequestDao.RELATIONSHIP_JOINS + """
                 WHERE u.status = 'ACTIVE'
-                  AND u.user_id <> ?
+                  AND u.user_id <> pair.actor
                   AND (LOWER(u.username) LIKE LOWER(?) ESCAPE '\\'
                        OR LOWER(u.full_name) LIKE LOWER(?) ESCAPE '\\')
                   AND NOT EXISTS (
                       SELECT 1 FROM user_blocks b
-                      WHERE b.blocker_id = u.user_id AND b.blocked_id = ?
+                      WHERE b.blocker_id = u.user_id AND b.blocked_id = pair.actor
                   )
                   AND NOT EXISTS (
                       SELECT 1 FROM user_blocks b
-                      WHERE b.blocker_id = ? AND b.blocked_id = u.user_id
+                      WHERE b.blocker_id = pair.actor AND b.blocked_id = u.user_id
                   )
                 ORDER BY LOWER(u.full_name), LOWER(u.username), u.user_id
                 LIMIT ? OFFSET ?
@@ -82,10 +88,8 @@ public final class FriendDao {
             statement.setLong(1, requesterId);
             statement.setString(2, pattern);
             statement.setString(3, pattern);
-            statement.setLong(4, requesterId);
-            statement.setLong(5, requesterId);
-            statement.setInt(6, pageSize + 1);
-            statement.setLong(7, offset);
+            statement.setInt(4, pageSize + 1);
+            statement.setLong(5, offset);
 
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
@@ -94,7 +98,8 @@ public final class FriendDao {
                         rows.add(new UserRow(
                                 result.getLong("user_id"),
                                 result.getString("username"),
-                                result.getString("full_name")
+                                result.getString("full_name"),
+                                FriendRelationship.valueOf(result.getString("relationship"))
                         ));
                     }
                 }

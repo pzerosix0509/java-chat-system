@@ -211,6 +211,23 @@ final class ServerSessionManager implements AutoCloseable {
         return result;
     }
 
+    void friendshipChanged(long first, long second) {
+        try {
+            notifications.execute(() -> {
+                for (long user : new long[]{first, second}) {
+                    Binding recipient;
+                    synchronized (this) { recipient = users.get(user); }
+                    if (recipient == null) continue;
+                    try {
+                        auth.requireUserId(recipient.token);
+                        // The client reloads its authorized view of the relationship.
+                        recipient.peer.send("FRIENDSHIP_CHANGED", Protocol.object());
+                    } catch (IOException ignored) { /* Reader or heartbeat handles disconnection. */ }
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { /* Server stopping. */ }
+    }
+
     void groupChanged(long conversationId, String change, long changedUserId) {
         if (notifications.isShutdown()) return;
         notifications.execute(() -> {

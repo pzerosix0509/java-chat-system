@@ -72,7 +72,8 @@ public final class SearchHandler {
         result.users().forEach(user -> users.addObject()
                 .put("userId", user.userId())
                 .put("username", user.username())
-                .put("fullName", user.fullName()));
+                .put("fullName", user.fullName())
+                .put("relationship", user.relationship().name()));
         return response;
     }
 

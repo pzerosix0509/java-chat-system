@@ -114,7 +114,10 @@ public class ChatController implements AutoCloseable {
             var transport = UserSession.instance().transport();
             if (transport != null) {
                 subscriptions.add(transport.onEvent(event -> {
-                    if ("CHAT_MESSAGE".equals(event.path("event").asText())) Platform.runLater(this::refreshConversations);
+                    String topic = event.path("event").asText();
+                    if ("CHAT_MESSAGE".equals(topic) || "FRIENDSHIP_CHANGED".equals(topic)) {
+                        Platform.runLater(this::refreshConversations);
+                    }
                 }));
                 subscriptions.add(transport.observe(state -> {
                     if (state == com.chatapp.common.network.HeartbeatTask.State.ONLINE) Platform.runLater(this::refreshConversations);
