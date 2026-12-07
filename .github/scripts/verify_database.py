@@ -70,7 +70,7 @@ def fingerprint(database):
     return {table: psql(database, sql=f"SELECT coalesce(jsonb_agg(row ORDER BY row::text),'[]'::jsonb) FROM (SELECT to_jsonb(t) AS row FROM public.\"{table}\" t) rows") for table in tables}
 
 
-def legacy_rows(database):
+def legacy_rows(database, *, before_migrations=False):
     rows = fingerprint(database)
     for table, added in [('users', ['public_key', 'public_key_algorithm']),
                          ('user_sessions', ['login_role']),
@@ -81,6 +81,9 @@ def legacy_rows(database):
         for row in values:
             for name in added:
                 row.pop(name, None)
+            if table == 'users' and before_migrations:
+                # Migration 006 adds these nullable fields without defaults.
+                row.update(moderation_reason=None, locked_until=None)
         rows[table] = json.dumps(sorted(values, key=lambda row: json.dumps(row, sort_keys=True)), sort_keys=True)
     return rows
 
@@ -227,7 +230,7 @@ try:
     psql(legacy, file=ROOT / 'src/test/resources/data01/legacy-schema.sql')
     legacy_seed = ROOT / 'src/test/resources/data01/legacy-data.sql'
     psql(legacy, file=legacy_seed)
-    legacy_before = legacy_rows(legacy)
+    legacy_before = legacy_rows(legacy, before_migrations=True)
     # Simulate the documented pre-001 LLM baseline.
     psql(legacy, sql='ALTER TABLE llm_usage_logs DROP COLUMN conversation_id, DROP COLUMN source_message_id, DROP COLUMN error_message')
     apply_migrations(legacy)
