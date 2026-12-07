@@ -253,7 +253,10 @@ class DirectMessageIT {
         });
         // Prove the request is actually waiting; no timing-only sleep race.
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
-        while(count("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE 'SELECT user_id, status FROM users%'")==0){
+        while (count("""
+                SELECT count(*) FROM pg_stat_activity
+                WHERE wait_event_type = 'Lock' AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+                """) == 0) {
             assertTrue(System.nanoTime()<deadline,"send should wait on user lock");
             execute("SELECT pg_stat_clear_snapshot()");
             Thread.sleep(10);
