@@ -71,7 +71,7 @@
 
         <Button text="Áp dụng"
                 onAction="#applyFilters"
-                styleClass="button-primary,filter-button" />
+                styleClass="button-primary,filter-button"><graphic><FontIcon iconLiteral="fas-filter" iconSize="12"/></graphic></Button>
 
         <Button text="Đặt lại"
                 onAction="#resetFilters"

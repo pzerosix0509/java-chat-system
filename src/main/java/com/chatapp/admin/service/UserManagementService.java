@@ -4,7 +4,15 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicLong;
+import java.time.*;
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.function.Consumer;
+import javafx.application.Platform;
+import javafx.scene.control.Alert;
+import com.chatapp.common.network.*;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import com.chatapp.admin.dto.UserRow;
 import com.chatapp.admin.dto.UserRow.Status;
@@ -29,210 +37,114 @@ public final class UserManagementService {
     ) {
     }
 
-    private static final UserManagementService INSTANCE =
-        new UserManagementService();
+    private static final UserManagementService INSTANCE=new UserManagementService();
+    private final ObservableList<UserRow> users=FXCollections.observableArrayList();
+    private volatile HeartbeatTask transport;
+    private int generation;
 
-    private final ObservableList<UserRow> users =
-        FXCollections.observableArrayList();
+    public static UserManagementService getInstance(){return INSTANCE;}
+    public ObservableList<UserRow> getUsers(){return users;}
 
-    private final AtomicLong idSequence = new AtomicLong(8);
+    public boolean isConnected() { return transport != null; }
 
-    private UserManagementService() {
-        seedUsers();
+    public void attach(HeartbeatTask next){
+        transport=next;
+        Platform.runLater(()->{
+            users.clear();
+            if(next!=null && transport==next) reload();
+        });
     }
 
-    public static UserManagementService getInstance() {
-        return INSTANCE;
+    public void request(String action,ObjectNode payload,Consumer<JsonNode> success){
+        request(action, payload, success, message -> new Alert(Alert.AlertType.ERROR, message).show());
     }
 
-    public ObservableList<UserRow> getUsers() {
-        return users;
-    }
-
-    public Optional<UserRow> findById(long id) {
-        return users.stream()
-            .filter(user -> user.getId() == id)
-            .findFirst();
-    }
-
-    public UserRow createUser(UserRow formValue) {
-        UserRow created = new UserRow(
-            idSequence.getAndIncrement(),
-            formValue.getUsername(),
-            formValue.getFullName(),
-            formValue.getAddress(),
-            formValue.getBirthDate(),
-            formValue.getGender(),
-            formValue.getEmail(),
-            LocalDateTime.now(),
-            formValue.getStatus()
-        );
-        users.add(0, created);
-        return created;
-    }
-
-    public void updateUser(UserRow target, UserRow formValue) {
-        target.setUsername(formValue.getUsername());
-        target.setFullName(formValue.getFullName());
-        target.setAddress(formValue.getAddress());
-        target.setBirthDate(formValue.getBirthDate());
-        target.setGender(formValue.getGender());
-        target.setEmail(formValue.getEmail());
-
-        if (formValue.getStatus() == Status.ACTIVE
-            && target.getStatus() == Status.LOCKED) {
-            unlockUser(target);
-        } else if (formValue.getStatus() != Status.DELETED) {
-            target.setStatus(formValue.getStatus());
+    private void request(String action, ObjectNode payload, Consumer<JsonNode> success, Consumer<String> failed) {
+        var socket = transport;
+        if (socket == null) {
+            failed.accept("Phiên quản trị không còn hiệu lực.");
+            return;
         }
+        socket.request("ADMIN_"+action,payload).whenCompleteAsync((packet,error)->{
+            if(socket!=transport) return;
+            if(error!=null){
+                while(error.getCause()!=null && !(error instanceof Protocol.Failure)) error=error.getCause();
+                failed.accept(error instanceof Protocol.Failure ? error.getMessage() :
+                    "Mất kết nối hoặc hết thời gian chờ. Hãy tải lại để kiểm tra kết quả.");
+                return;
+            }
+            success.accept(packet.path("result"));
+        },Platform::runLater);
     }
 
-    public void lockUser(
-        UserRow user,
-        LocalDateTime lockedUntil,
-        String reason
-    ) {
-        user.setStatus(Status.LOCKED);
-        user.setLockedUntil(lockedUntil);
-        user.setLockReason(reason);
+    private void pages(String action,ObjectNode p,int size,List<JsonNode> all,Consumer<List<JsonNode>> done){
+        request(action,p.put("offset",all.size()),result->{
+            var items=result.path("items");
+            items.forEach(all::add);
+            if(items.size()==size) pages(action,p,size,all,done);
+            else done.accept(all);
+        });
     }
 
-    public void unlockUser(UserRow user) {
-        user.setStatus(Status.ACTIVE);
-        user.setLockedUntil(null);
-        user.setLockReason(null);
+    public void reload(){
+        if (!isConnected()) return;
+        int version=++generation;
+        pages("LIST_USERS",Protocol.object(),DomainRequest.ADMIN_PAGE_SIZE,new ArrayList<>(),items->{
+            if(version==generation) users.setAll(items.stream().map(UserManagementService::row).toList());
+        });
     }
 
-    public void resetPassword(
-        UserRow user,
-        String newPassword
-    ) {
-        // Mock UI: chưa lưu password vào bộ nhớ hay database.
+    public void listUsers(ObjectNode filters, Consumer<List<UserRow>> done) {
+        pages("LIST_USERS", filters, DomainRequest.ADMIN_PAGE_SIZE, new ArrayList<>(), items ->
+            done.accept(items.stream().map(UserManagementService::row)
+                .filter(user -> user.getStatus() != Status.DELETED).toList()));
     }
 
-    public void softDelete(UserRow user) {
-        user.setStatus(Status.DELETED);
+    public static LocalDateTime time(JsonNode n){
+        return n.isTextual()?OffsetDateTime.parse(n.asText()).atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime():null;
+    }
+    private static final Map<String,String> genders=Map.of("MALE","Nam","FEMALE","Nữ","OTHER","Khác","PREFER_NOT_TO_SAY","Không tiết lộ");
+
+    private static UserRow row(JsonNode n){
+        var u=new UserRow(n.path("user_id").asLong(),n.path("username").asText(),n.path("full_name").asText(),
+            n.path("address").asText(""),n.path("birth_date").isTextual()?LocalDate.parse(n.get("birth_date").asText()):null,
+            genders.get(n.path("gender").asText()),n.path("email").asText(),time(n.path("created_at")),Status.valueOf(n.path("status").asText()));
+        u.setLockedUntil(time(n.path("locked_until")));
+        u.setLockReason(n.path("moderation_reason").asText(""));
+        return u;
+    }
+    public static ObjectNode target(UserRow u){return Protocol.object().put("userId",u.getId());}
+    public static ObjectNode form(UserRow u){
+        String gender=genders.entrySet().stream().filter(e->e.getValue().equals(u.getGender())).findFirst().orElseThrow().getKey();
+        return Protocol.object().put("username",u.getUsername()).put("fullName",u.getFullName()).put("address",u.getAddress())
+            .put("birthDate",u.getBirthDate()==null?null:u.getBirthDate().toString()).put("gender",gender).put("email",u.getEmail());
+    }
+    public void save(String action,ObjectNode p,Consumer<UserRow> done){
+        request(action,p,n->{reload();done.accept(row(n));});
+    }
+    public void save(String action, ObjectNode payload, Consumer<UserRow> done, Consumer<String> failed) {
+        request(action, payload, result -> {
+            reload();
+            done.accept(row(result));
+        }, failed);
     }
 
-    public List<UserLogin> getLoginHistory(UserRow user) {
-        return List.of(
-            new UserLogin(
-                LocalDateTime.of(2026, 11, 17, 9, 42, 18),
-                "Chrome · Windows 11",
-                "103.28.36.12",
-                "Thành công"
-            ),
-            new UserLogin(
-                LocalDateTime.of(2026, 11, 16, 21, 10, 32),
-                "Safari · iPhone",
-                "14.161.8.94",
-                "Thành công"
-            ),
-            new UserLogin(
-                LocalDateTime.of(2026, 11, 15, 18, 37, 4),
-                "Edge · Windows 11",
-                "113.161.72.5",
-                "Thất bại"
-            )
-        );
+    public void lockUser(UserRow u,LocalDateTime until,String reason,Consumer<UserRow> done){
+        save("LOCK_USER",target(u).put("reason",reason).put("until",until==null?null:until.atZone(ZoneId.systemDefault()).toInstant().toString()),done);
     }
-
-    public List<FriendEntry> getFriends(UserRow selectedUser) {
-        return users.stream()
-            .filter(user -> user.getStatus() != Status.DELETED)
-            .filter(user -> user.getId() != selectedUser.getId())
-            .limit(5)
-            .map(user -> new FriendEntry(
-                user,
-                LocalDate.of(2024, 10, 13)
-                    .plusDays(user.getId()),
-                "Bạn bè"
-            ))
-            .toList();
+    public void history(UserRow u,Consumer<List<UserLogin>> done){
+        pages("LOGIN_HISTORY",target(u),DomainRequest.ADMIN_PAGE_SIZE,new ArrayList<>(),items->done.accept(items.stream().map(n->
+            new UserLogin(time(n.path("occurred_at")),n.path("user_agent").asText("—"),n.path("ip_address").asText("—"),label(n))).toList()));
     }
-
-    private void seedUsers() {
-        users.addAll(
-            createSeed(
-                1, "truongduyphu", "Trương Duy Phú",
-                "Thủ Đức, TP.HCM", LocalDate.of(2002, 8, 14),
-                "Nam", "phu.truong@gmail.com",
-                LocalDateTime.of(2024, 10, 12, 8, 45),
-                Status.ACTIVE
-            ),
-            createSeed(
-                2, "tuanvan", "Tuấn Văn",
-                "Quận 7, TP.HCM", LocalDate.of(2002, 3, 21),
-                "Nam", "tuan.van@gmail.com",
-                LocalDateTime.of(2024, 10, 8, 19, 20),
-                Status.ACTIVE
-            ),
-            createSeed(
-                3, "duyhieu", "Duy Hiếu",
-                "Bình Thạnh, TP.HCM", LocalDate.of(2001, 11, 9),
-                "Nam", "hieu.duy@gmail.com",
-                LocalDateTime.of(2024, 10, 2, 12, 10),
-                Status.LOCKED
-            ),
-            createSeed(
-                4, "tuananh", "Tuấn Anh",
-                "Quận 3, TP.HCM", LocalDate.of(2003, 5, 26),
-                "Nam", "anh.tuan@gmail.com",
-                LocalDateTime.of(2024, 9, 29, 9, 30),
-                Status.ACTIVE
-            ),
-            createSeed(
-                5, "huuhiep", "Hữu Hiệp",
-                "Gò Vấp, TP.HCM", LocalDate.of(2002, 12, 18),
-                "Nam", "hiep.huu@gmail.com",
-                LocalDateTime.of(2024, 9, 22, 14, 15),
-                Status.ACTIVE
-            ),
-            createSeed(
-                6, "dophuc", "Đỗ Phúc",
-                "Tân Bình, TP.HCM", LocalDate.of(2001, 7, 7),
-                "Nam", "phuc.do@gmail.com",
-                LocalDateTime.of(2024, 9, 17, 10, 0),
-                Status.ACTIVE
-            ),
-            createSeed(
-                7, "lewlew", "Lew.Lew",
-                "Quận 1, TP.HCM", LocalDate.of(2002, 1, 30),
-                "Khác", "lew@gmail.com",
-                LocalDateTime.of(2024, 9, 10, 15, 35),
-                Status.LOCKED
-            )
-        );
-
-        users.stream()
-            .filter(user -> user.getStatus() == Status.LOCKED)
-            .forEach(user -> {
-                user.setLockedUntil(LocalDateTime.now().plusDays(7));
-                user.setLockReason("Vi phạm quy định cộng đồng");
-            });
+    public static String label(JsonNode n){
+        return switch(n.path("login_status").asText()){
+            case "SUCCESS" -> "Thành công";
+            case "LOCKED" -> "Đã khóa";
+            default -> "Thất bại";
+        };
     }
-
-    private UserRow createSeed(
-        long id,
-        String username,
-        String fullName,
-        String address,
-        LocalDate birthDate,
-        String gender,
-        String email,
-        LocalDateTime createdAt,
-        Status status
-    ) {
-        return new UserRow(
-            id,
-            username,
-            fullName,
-            address,
-            birthDate,
-            gender,
-            email,
-            createdAt,
-            status
-        );
+    public void friends(UserRow u,Consumer<List<FriendEntry>> done){
+        pages("LIST_FRIENDS",target(u),DomainRequest.ADMIN_PAGE_SIZE,new ArrayList<>(),items->done.accept(items.stream().map(n->
+            new FriendEntry(row(n),time(n.path("connected")).toLocalDate(),"Bạn bè")).toList()));
     }
 }

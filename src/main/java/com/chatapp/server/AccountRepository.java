@@ -60,15 +60,16 @@ final class AccountRepository {
         return new Account(id, username, name, email, encoded, "ACTIVE", true);
     }
 
-    static void recordAttempt(Connection db, Account account, String status) throws SQLException {
+    static void recordAttempt(Connection db, Account account, String status, String ip) throws SQLException {
         try (var insert = db.prepareStatement("""
-                INSERT INTO login_history(user_id, username_snapshot, full_name_snapshot, login_status)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO login_history(user_id, username_snapshot, full_name_snapshot, login_status, ip_address)
+                VALUES (?, ?, ?, ?, ?)
                 """)) {
             insert.setLong(1, account.id());
             insert.setString(2, account.username());
             insert.setString(3, account.name());
             insert.setString(4, status);
+            insert.setString(5, ip);
             insert.executeUpdate();
         }
     }

@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS users (
     status VARCHAR(10) NOT NULL DEFAULT 'ACTIVE',
     created_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    moderation_reason VARCHAR(500),
+    locked_until TIMESTAMPTZ(6),
     deleted_at TIMESTAMPTZ(6),
     PRIMARY KEY (user_id),
     CONSTRAINT uq_users_username UNIQUE (username),

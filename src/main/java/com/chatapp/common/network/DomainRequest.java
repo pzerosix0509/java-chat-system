@@ -16,7 +16,15 @@ public enum DomainRequest {
     GROUP_CREATE(GroupCreate.class), GROUP_LIST(ProfileGet.class), GROUP_RENAME(GroupRename.class),
     GROUP_ADD_MEMBER(GroupMember.class), GROUP_PROMOTE_MEMBER(GroupMember.class),
     GROUP_REMOVE_MEMBER(GroupMember.class), GROUP_LEAVE(GroupId.class), GROUP_MEMBERS(GroupId.class), KEY_GET(KeyVersion.class),
-    REPORT_CREATE(SpamReport.class), ADMIN_GET_USER(UserId.class), LLM_REWRITE(Rewrite.class);
+    REPORT_CREATE(SpamReport.class), ADMIN_GET_USER(UserId.class),
+    ADMIN_LIST_USERS(AdminUserList.class), ADMIN_CREATE_USER(AdminUserForm.class),
+    ADMIN_UPDATE_USER(AdminUserForm.class), ADMIN_LOCK_USER(AdminModeration.class),
+    ADMIN_UNLOCK_USER(UserId.class), ADMIN_DELETE_USER(AdminModeration.class),
+    ADMIN_RESET_PASSWORD(AdminPassword.class), ADMIN_LIST_FRIENDS(AdminFriendPage.class),
+    ADMIN_LOGIN_HISTORY(AdminHistoryPage.class), LLM_REWRITE(Rewrite.class);
+
+    // Keep projections with user-entered text below the protocol frame limit.
+    public static final int ADMIN_PAGE_SIZE = 10;
 
     private final Class<?> payloadType;
 
@@ -27,6 +35,14 @@ public enum DomainRequest {
     public record Login(String identifier, String password, String role) {
         public Login(String identifier, String password) { this(identifier, password, "USER"); }
     }
+    public record AdminUserList(String keyword, String status, String sortBy, String direction, int offset) {}
+    public record AdminUserForm(Long userId, String username, String fullName, String email,
+                                String address, String birthDate, String gender, String password) {}
+    public record AdminModeration(long userId, String reason, String until) {}
+    public record AdminPassword(long userId, String password) {}
+    public record AdminFriendPage(long userId, int offset) {}
+    public record AdminHistoryPage(Long userId, String keyword, String from, String to, boolean ascending, int offset) {}
+
     public record Register(String fullName, String username, String email, String password) {}
     public record Logout(String sessionToken) {}
     public record PasswordChange(String currentPassword, String newPassword) {}

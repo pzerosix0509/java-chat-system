@@ -398,12 +398,102 @@ class AccountAuthIT {
         assertThrows(Protocol.Failure.class, () -> auth.requireUserId(account.sessionToken()));
         client.logout(account.sessionToken()).join();
         assertEquals("0", value("SELECT count(*) FROM user_sessions WHERE ended_at IS NULL"));
-        assertEquals("INVALID_CREDENTIALS", rejection(() -> client.login(new LoginRequest(EMAIL, PASSWORD), "ADMIN").join()));
+        assertEquals("ACCOUNT_LOCKED", rejection(() -> client.login(new LoginRequest(EMAIL, PASSWORD), "ADMIN").join()));
         assertEquals("LOCKED", value("SELECT login_status FROM login_history ORDER BY login_id DESC LIMIT 1"));
         execute("UPDATE users SET status = 'DELETED', deleted_at = now()");
         assertEquals("INVALID_CREDENTIALS", rejection(() -> client.login(new LoginRequest(EMAIL, PASSWORD), "ADMIN").join()));
         assertEquals("FAILED", value("SELECT login_status FROM login_history ORDER BY login_id DESC LIMIT 1"));
         assertEquals("2", value("SELECT count(*) FROM user_sessions"));
+    }
+
+    @Test void adminManagesPersistedUsersAndRevokesLiveSession() throws Exception {
+        register("AdminFixture", EMAIL);
+        execute("ALTER TABLE users DROP COLUMN moderation_reason, DROP COLUMN locked_until");
+        String migration = Files.readString(Path.of("script/migrations/006_admin_status.sql"));
+        assertEquals(Files.readString(Path.of("database/sql/migrations/006_admin_status.sql")), migration);
+        execute(migration);
+        execute(migration);
+        execute("UPDATE user_roles SET role_id=(SELECT role_id FROM roles WHERE role_code='ADMIN')");
+        try (var admin = new ChatClient("127.0.0.1", port, TIMEOUT);
+             var user = new ChatClient("127.0.0.1", port, TIMEOUT)) {
+            adminPacket(admin, "AUTH_LOGIN", Protocol.object().put("identifier", EMAIL)
+                .put("password", PASSWORD).put("role", "ADMIN"));
+            String email = "managed@example.test";
+            var data = Protocol.object().put("username", "managed").put("fullName", "Managed User")
+                .put("email", email).put("gender", "OTHER").put("password", PASSWORD);
+            var created = adminPacket(admin, "ADMIN_CREATE_USER", data);
+            long id = created.path("user_id").asLong();
+            assertTrue(id > 0);
+            assertFalse(created.has("password_hash"));
+            assertEquals("DUPLICATE", wireError(() -> adminPacket(admin, "ADMIN_CREATE_USER", data)));
+            assertEquals(id, adminPacket(admin, "ADMIN_LIST_USERS", Protocol.object().put("keyword", "AGED")
+                .put("sortBy", "NAME").put("direction", "ASC")).path("items").path(0).path("user_id").asLong());
+
+            String token = loginWire(user, email, PASSWORD);
+            assertEquals("FORBIDDEN", wireError(() -> adminPacket(user, "ADMIN_GET_USER", Protocol.object().put("userId", id))));
+            var target = Protocol.object().put("userId", id);
+            data.remove("password");
+            data.put("userId", id).put("fullName", "Edited Name");
+            assertEquals("Edited Name", adminPacket(admin, "ADMIN_UPDATE_USER", data).path("full_name").asText());
+            assertEquals("Edited Name", value("SELECT full_name FROM users WHERE user_id="+id));
+            var friend = adminPacket(admin, "ADMIN_CREATE_USER", data.deepCopy().removeAll()
+                .put("username", "friend_fixture").put("fullName", "Friend Fixture")
+                .put("email", "friend@example.test").put("gender", "OTHER").put("password", PASSWORD));
+            long friendId = friend.path("user_id").asLong();
+            execute("INSERT INTO friendships(user_low_id,user_high_id) VALUES (" + id + "," + friendId + ")");
+            assertEquals(friendId, adminPacket(admin, "ADMIN_LIST_FRIENDS", target)
+                .path("items").path(0).path("user_id").asLong());
+            execute("INSERT INTO login_history(user_id,username_snapshot,full_name_snapshot,login_status) "
+                + "SELECT " + id + ",'managed','Edited Name','FAILED' FROM generate_series(1,26)");
+            var historyPage = adminPacket(admin, "ADMIN_LOGIN_HISTORY", target.deepCopy().put("offset",25));
+            assertFalse(historyPage.path("items").isEmpty());
+            assertTrue(historyPage.path("items").path(0).path("total").asLong() > 25);
+
+            adminPacket(admin, "ADMIN_LOCK_USER", target.deepCopy().put("reason", "Test policy"));
+            assertThrows(Protocol.Failure.class, () -> auth.requireUserId(token));
+            assertEquals("Test policy", value("SELECT moderation_reason FROM users WHERE user_id="+id));
+            assertEquals("ACCOUNT_LOCKED", rejection(() -> login(email, PASSWORD)));
+            assertEquals("LOCKED", adminPacket(admin, "ADMIN_LOGIN_HISTORY", target).path("items").path(0)
+                .path("login_status").asText());
+            adminPacket(admin, "ADMIN_UNLOCK_USER", target);
+            String next = "Edited-password-123";
+            adminPacket(admin, "ADMIN_RESET_PASSWORD", target.deepCopy().put("password", next));
+            assertEquals("INVALID_CREDENTIALS", rejection(() -> login(email, PASSWORD)));
+            login(email, next);
+
+            adminPacket(admin, "ADMIN_DELETE_USER", target.deepCopy().put("reason", "Test removal"));
+            assertEquals("DELETED", value("SELECT status FROM users WHERE user_id="+id));
+            assertEquals("Test removal", value("SELECT moderation_reason FROM users WHERE user_id="+id));
+            assertEquals("INVALID_CREDENTIALS", rejection(() -> login(email, next)));
+        }
+
+        server.close();
+        serving.get(5, TimeUnit.SECONDS);
+        var router = new MessageRouter();
+        new AccountAuthService(db, new PasswordHasher("argon2id")).registerHandlers(router);
+        var listener = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
+        server = new ChatServer(listener, router);
+        serving = CompletableFuture.runAsync(() -> {
+            try { server.serve(); } catch (IOException failure) { throw new UncheckedIOException(failure); }
+        });
+        try (var admin = new ChatClient("127.0.0.1", listener.getLocalPort(), TIMEOUT)) {
+            adminPacket(admin, "AUTH_LOGIN", Protocol.object().put("identifier", EMAIL)
+                .put("password", PASSWORD).put("role", "ADMIN"));
+            var persisted = adminPacket(admin, "ADMIN_LIST_USERS", Protocol.object()
+                .put("status", "DELETED").put("keyword", "managed")).path("items").path(0);
+            assertEquals("Edited Name", persisted.path("full_name").asText());
+            assertEquals("Test removal", persisted.path("moderation_reason").asText());
+        }
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode adminPacket(
+            ChatClient wire, String type, com.fasterxml.jackson.databind.node.ObjectNode payload) {
+        return wire.request(type, payload, TIMEOUT).join().path("result");
+    }
+
+    private static String wireError(Runnable call) {
+        var error = assertThrows(CompletionException.class, call::run);
+        return assertInstanceOf(Protocol.Failure.class, error.getCause()).code();
     }
 
     @Test void registrationValidatesUntrustedSocketPayload() throws Exception {

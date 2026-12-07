@@ -116,6 +116,26 @@ class JavaFxBootstrapIT {
     }
 
     @Test
+    void adminManagementScreensLoadWithExpectedControls() throws Exception {
+        onFxThread(() -> {
+            var root = FXMLLoader.<Parent>load(AdminApp.class.getResource("/fxml/admin/user_management.fxml"));
+            var scene = new javafx.scene.Scene(root);
+            root.applyCss();
+            var order = (javafx.scene.control.ComboBox<?>) scene.lookup("#sortDirectionFilter");
+            assertNotNull(order);
+            assertNull(order.getValue());
+            assertEquals("Mặc định", order.getPromptText());
+            assertEquals(List.of("Tăng dần", "Giảm dần"), order.getItems());
+            assertTrue(root.lookupAll(".button").stream().anyMatch(node ->
+                node instanceof javafx.scene.control.Button button && "Áp dụng".equals(button.getText())
+                    && button.getGraphic() instanceof org.kordamp.ikonli.javafx.FontIcon));
+            for (String file : List.of("user_detail", "user_form", "login_history")) {
+                assertNotNull(FXMLLoader.load(AdminApp.class.getResource("/fxml/admin/" + file + ".fxml")));
+            }
+        });
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void friendRequestPageFiltersUsernameAndFullNameAndTracksSelection() throws Exception {
         onFxThread(() -> {

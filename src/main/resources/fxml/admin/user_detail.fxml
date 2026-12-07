@@ -126,7 +126,7 @@
                                     </VBox>
                                     <Button text="Đặt lại mật khẩu"
                                             onAction="#resetPassword"
-                                            styleClass="button-outline" />
+                                            styleClass="button-primary" />
                                 </HBox>
 
                                 <HBox alignment="CENTER_LEFT"

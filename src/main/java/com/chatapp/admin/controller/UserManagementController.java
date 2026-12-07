@@ -3,9 +3,6 @@ package com.chatapp.admin.controller;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -88,15 +85,16 @@ public class UserManagementController {
     private Consumer<UserRow> viewUserHandler = user -> {
     };
 
+    private int filterVersion;
+    private final ListChangeListener<UserRow> usersChanged = change -> refreshUsers();
+
     @FXML
     private void initialize() {
         configureFilters();
         configureTable();
         refreshUsers();
 
-        userService.getUsers().addListener(
-            (ListChangeListener<UserRow>) change -> refreshUsers()
-        );
+        userService.getUsers().addListener(new javafx.collections.WeakListChangeListener<>(usersChanged));
     }
 
     public void setViewUserHandler(
@@ -118,13 +116,14 @@ public class UserManagementController {
         keywordField.clear();
         statusFilter.getSelectionModel().selectFirst();
         sortFieldFilter.setValue("Ngày tạo");
-        sortDirectionFilter.setValue("Giảm dần");
+        sortDirectionFilter.setPromptText("Mặc định");
+        sortDirectionFilter.setValue(null);
         refreshUsers();
     }
 
     @FXML
     private void addUser() {
-        openUserForm(null).ifPresent(userService::createUser);
+        openUserForm(null);
     }
 
     private void configureFilters() {
@@ -144,7 +143,8 @@ public class UserManagementController {
 
         statusFilter.getSelectionModel().selectFirst();
         sortFieldFilter.setValue("Ngày tạo");
-        sortDirectionFilter.setValue("Giảm dần");
+        sortDirectionFilter.setPromptText("Mặc định");
+        sortDirectionFilter.setValue(null);
     }
 
     private void configureTable() {
@@ -325,66 +325,30 @@ public class UserManagementController {
     }
 
     private void refreshUsers() {
-        String keyword = keywordField.getText()
-            .trim()
-            .toLowerCase(Locale.ROOT);
-        String selectedStatus = statusFilter.getValue();
-
-        List<UserRow> filtered = userService.getUsers().stream()
-            .filter(user -> user.getStatus() != Status.DELETED)
-            .filter(user -> matchesKeyword(user, keyword))
-            .filter(user -> matchesStatus(user, selectedStatus))
-            .sorted(createComparator())
-            .toList();
-
-        usersTable.setItems(
-            FXCollections.observableArrayList(filtered)
-        );
-        resultCountLabel.setText(filtered.isEmpty()
-            ? "Không có người dùng phù hợp"
-            : "Hiển thị " + filtered.size() + " người dùng");
-        usersTable.refresh();
-    }
-
-    private boolean matchesKeyword(
-        UserRow user,
-        String keyword
-    ) {
-        return keyword.isEmpty()
-            || user.getFullName().toLowerCase(Locale.ROOT)
-                .contains(keyword)
-            || user.getUsername().toLowerCase(Locale.ROOT)
-                .contains(keyword)
-            || user.getEmail().toLowerCase(Locale.ROOT)
-                .contains(keyword);
-    }
-
-    private boolean matchesStatus(
-        UserRow user,
-        String selectedStatus
-    ) {
-        return selectedStatus == null
-            || selectedStatus.startsWith("Tất cả")
-            || user.getStatus().getLabel().equals(selectedStatus);
-    }
-
-    private Comparator<UserRow> createComparator() {
-        Comparator<UserRow> comparator = "Họ tên".equals(
-            sortFieldFilter.getValue()
-        )
-            ? Comparator.comparing(
-                UserRow::getFullName,
-                String.CASE_INSENSITIVE_ORDER
-            )
-            : Comparator.comparing(UserRow::getCreatedAt);
-
-        if ("Giảm dần".equals(sortDirectionFilter.getValue())) {
-            comparator = comparator.reversed();
+        if (!userService.isConnected()) return;
+        int version = ++filterVersion;
+        String selection = sortDirectionFilter.getValue();
+        String direction = "Tăng dần".equals(selection) ? "ASC" : "Giảm dần".equals(selection) ? "DESC" : "";
+        String status = "";
+        for (Status option : Status.values()) {
+            if (option.getLabel().equals(statusFilter.getValue())) status = option.name();
         }
-        return comparator;
+        var filters = com.chatapp.common.network.Protocol.object()
+            .put("keyword", keywordField.getText().trim())
+            .put("status", status)
+            .put("sortBy", "Họ tên".equals(sortFieldFilter.getValue()) ? "NAME" : "CREATED")
+            .put("direction", direction);
+        resultCountLabel.setText("Đang tải người dùng…");
+        userService.listUsers(filters, users -> {
+            if (version != filterVersion) return;
+            usersTable.setItems(FXCollections.observableArrayList(users));
+            resultCountLabel.setText(users.isEmpty()
+                ? "Không có người dùng phù hợp"
+                : "Hiển thị " + users.size() + " người dùng");
+        });
     }
 
-    private Optional<UserRow> openUserForm(UserRow editingUser) {
+    private void openUserForm(UserRow editingUser) {
         try {
             FXMLLoader loader = AdminNavigator.createUserFormLoader();
             Parent form = loader.load();
@@ -425,21 +389,23 @@ public class UserManagementController {
             Node saveButton = dialog.getDialogPane()
                 .lookupButton(saveType);
             saveButton.getStyleClass().add("button-primary");
-            saveButton.addEventFilter(
-                javafx.event.ActionEvent.ACTION,
-                event -> controller.validateForm()
-                    .ifPresent(message -> event.consume())
-            );
-
-            Optional<ButtonType> result = dialog.showAndWait();
-            if (result.filter(saveType::equals).isPresent()) {
-                return Optional.of(controller.buildFormValue());
-            }
+            saveButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+                event.consume();
+                if (controller.validateForm().isPresent()) return;
+                saveButton.setDisable(true);
+                var payload = UserManagementService.form(controller.buildFormValue()).put("password", controller.initialPassword());
+                userService.save("CREATE_USER", payload, updated -> {
+                    dialog.close();
+                }, message -> {
+                    saveButton.setDisable(false);
+                    controller.showServerError(message);
+                });
+            });
+            dialog.showAndWait();
         } catch (IOException exception) {
             exception.printStackTrace();
             showError("Không thể mở biểu mẫu người dùng.");
         }
-        return Optional.empty();
     }
 
     private void openLockDialog(UserRow user) {
@@ -509,7 +475,7 @@ public class UserManagementController {
             userService.lockUser(
                 user,
                 calculateLockUntil(duration.getValue()),
-                reason.getText().trim()
+                reason.getText().trim(), updated -> {}
             );
             refreshUsers();
         }
@@ -545,7 +511,7 @@ public class UserManagementController {
         if (alert.showAndWait()
             .filter(ButtonType.OK::equals)
             .isPresent()) {
-            userService.unlockUser(user);
+            userService.save("UNLOCK_USER", UserManagementService.target(user), updated -> {});
             refreshUsers();
         }
     }

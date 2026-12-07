@@ -29,6 +29,7 @@ public class AdminShellController {
 
     public void setAuthService(AdminAuthService authService) {
         this.authService = authService;
+        com.chatapp.admin.service.UserManagementService.getInstance().attach(authService.transport());
         authService.transport().observe(state -> Platform.runLater(() -> {
             if (loggingOut || contentHost.getScene() == null) return;
             switch (state) {
@@ -40,6 +41,7 @@ public class AdminShellController {
                     Stage stage = (Stage) contentHost.getScene().getWindow();
                     if (stage == null) return;
                     try {
+                        com.chatapp.admin.service.UserManagementService.getInstance().attach(null);
                         AdminNavigator.showLogin(stage);
                         var label = (Label) stage.getScene().lookup("#errorLabel");
                         label.setText(state.message());
@@ -341,6 +343,7 @@ public class AdminShellController {
                 return;
             }
             try {
+                com.chatapp.admin.service.UserManagementService.getInstance().attach(null);
                 AdminNavigator.showLogin(stage);
             } catch (IOException exception) {
                 stage.close();
