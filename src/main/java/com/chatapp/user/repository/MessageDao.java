@@ -39,16 +39,7 @@ public final class MessageDao {
             }
             if (count != 2) throw forbidden();
         }
-        try (var query = db.prepareStatement("""
-                SELECT 1 FROM user_sessions WHERE session_id=? AND user_id=? AND login_role='USER'
-                  AND ended_at IS NULL AND started_at > statement_timestamp()-interval '12 hours' FOR UPDATE
-                """)) {
-            query.setObject(1, session);
-            query.setLong(2, actor);
-            try (var rows = query.executeQuery()) {
-                if (!rows.next()) throw new Rejected("INVALID_SESSION");
-            }
-        }
+        requireActiveSession(db, actor, session);
         try (var query = db.prepareStatement("""
                 SELECT count(*) FROM user_roles ur JOIN roles r USING(role_id)
                 WHERE ur.user_id IN (?,?) AND r.role_code='USER'
@@ -69,6 +60,76 @@ public final class MessageDao {
             query.setLong(4, actor);
             try (var rows = query.executeQuery()) {
                 if (rows.next()) throw new Rejected("BLOCKED");
+            }
+        }
+    }
+
+    public String conversationType(Connection db, long conversationId) throws SQLException {
+        try (var query = db.prepareStatement("SELECT conversation_type FROM conversations WHERE conversation_id=?")) {
+            query.setLong(1, conversationId);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) throw forbidden();
+                return rows.getString(1);
+            }
+        }
+    }
+
+    public void authorizeGroup(Connection db, long actor, UUID session, long conversationId) throws SQLException {
+        if (actor <= 0 || conversationId <= 0) throw forbidden();
+        try (var query = db.prepareStatement("SELECT status FROM users WHERE user_id=? FOR UPDATE")) {
+            query.setLong(1, actor);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next() || !"ACTIVE".equals(rows.getString(1))) throw forbidden();
+            }
+        }
+        requireActiveSession(db, actor, session);
+        try (var query = db.prepareStatement("""
+                SELECT 1 FROM user_roles ur JOIN roles r USING(role_id)
+                WHERE ur.user_id=? AND r.role_code='USER'
+                """)) {
+            query.setLong(1, actor);
+            try (var rows = query.executeQuery()) { if (!rows.next()) throw forbidden(); }
+        }
+        try (var query = db.prepareStatement("SELECT 1 FROM chat_groups WHERE conversation_id=?")) {
+            query.setLong(1, conversationId);
+            try (var rows = query.executeQuery()) { if (!rows.next()) throw forbidden(); }
+        }
+    }
+
+    public void groupMembership(Connection db, long conversationId, long actor) throws SQLException {
+        try (var query = db.prepareStatement("""
+                SELECT left_at FROM conversation_members
+                 WHERE conversation_id=? AND user_id=? FOR UPDATE
+                """)) {
+            query.setLong(1, conversationId);
+            query.setLong(2, actor);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next() || rows.getObject(1) != null) throw forbidden();
+            }
+        }
+    }
+
+    public List<Long> activeGroupMembers(Connection db, long conversationId) throws SQLException {
+        try (var query = db.prepareStatement("""
+                SELECT user_id FROM conversation_members
+                 WHERE conversation_id=? AND left_at IS NULL ORDER BY user_id
+                """)) {
+            query.setLong(1, conversationId);
+            var ids = new ArrayList<Long>();
+            try (var rows = query.executeQuery()) { while (rows.next()) ids.add(rows.getLong(1)); }
+            return ids;
+        }
+    }
+
+    private static void requireActiveSession(Connection db, long actor, UUID session) throws SQLException {
+        try (var query = db.prepareStatement("""
+                SELECT 1 FROM user_sessions WHERE session_id=? AND user_id=? AND login_role='USER'
+                  AND ended_at IS NULL AND started_at > statement_timestamp()-interval '12 hours' FOR UPDATE
+                """)) {
+            query.setObject(1, session);
+            query.setLong(2, actor);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) throw new Rejected("INVALID_SESSION");
             }
         }
     }

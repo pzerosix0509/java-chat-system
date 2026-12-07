@@ -40,6 +40,7 @@ public final class GroupListController {
     private GroupService groups;
     private Consumer<UserRoute> navigation = route -> { };
     private Consumer<GroupService.Group> openSettings = group -> { };
+    private Consumer<GroupService.Group> openChat = group -> { };
 
     @FXML
     private void initialize() {
@@ -62,6 +63,7 @@ public final class GroupListController {
 
     public void setNavigation(Consumer<UserRoute> navigation) { this.navigation = navigation == null ? route -> { } : navigation; }
     public void setOpenSettings(Consumer<GroupService.Group> openSettings) { this.openSettings = openSettings == null ? group -> { } : openSettings; }
+    public void setOpenChat(Consumer<GroupService.Group> openChat) { this.openChat = openChat == null ? group -> { } : openChat; }
 
     public void onShow() {
         var transport = session.transport();
@@ -72,7 +74,10 @@ public final class GroupListController {
 
     @FXML private void handleRefresh() { loadGroups(); }
     @FXML private void handleCreate() { navigation.accept(UserRoute.CREATE_GROUP); }
-    @FXML private void handleOpenChat() { statusLabel.setText("Chat nhóm sẽ được nối với GROUP-02/CHAT-01 khi server chat nhóm sẵn sàng."); }
+    @FXML private void handleOpenChat() {
+        var selected = groupsTable.getSelectionModel().getSelectedItem();
+        if (selected != null) openChat.accept(selected);
+    }
     @FXML private void handleMembers() {
         var selected = groupsTable.getSelectionModel().getSelectedItem();
         if (selected != null) { openSettings.accept(selected); }

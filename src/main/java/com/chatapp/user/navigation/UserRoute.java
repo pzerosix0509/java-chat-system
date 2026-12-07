@@ -57,6 +57,7 @@ public enum UserRoute {
     LLM_ASSIST("/fxml/user/llm_assist.fxml", "MyBrand - Trợ lý chat"),
     CREATE_GROUP("/fxml/user/create_group.fxml", "MyBrand - Tạo nhóm"),
     GROUP_SETTINGS("/fxml/user/group_settings.fxml", "MyBrand - Cài đặt nhóm"),
+    GROUP_CHAT("/fxml/user/group_chat.fxml", "MyBrand - Chat nhóm"),
     SPAM_REPORT("/fxml/user/spam_report.fxml", "MyBrand - Báo cáo spam");
 
     private final String fxmlPath;
