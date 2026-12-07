@@ -10,9 +10,12 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /** Client API for group creation and membership management. */
@@ -21,6 +24,11 @@ public final class GroupService {
                         long creatorId, String creatorUsername, String role, boolean encrypted) { }
     public record Member(long userId, String username, String fullName, String role,
                          String joinedAt, boolean online) { }
+    public record Change(long conversationId, String type, long userId) {
+        public boolean endsMembership(long memberId) {
+            return userId == memberId && ("REMOVE".equals(type) || "LEFT".equals(type));
+        }
+    }
 
     private final Supplier<HeartbeatTask> transport;
 
@@ -30,6 +38,33 @@ public final class GroupService {
 
     public CompletableFuture<List<Group>> listGroups() {
         return request("GROUP_LIST", Protocol.object()).thenApply(response -> parseGroups(response.path("result")));
+    }
+
+    public CompletableFuture<Optional<Group>> findGroup(long conversationId) {
+        return listGroups().thenApply(groups -> groups.stream()
+                .filter(group -> group.conversationId() == conversationId).findFirst());
+    }
+
+    public AutoCloseable observeChanges(Consumer<Change> onChange, Runnable onReconnect) {
+        HeartbeatTask current = Objects.requireNonNull(transport.get(), "transport");
+        var events = current.onEvent(event -> {
+            if (!"GROUP_CHANGED".equals(event.path("event").asText())) return;
+            var payload = event.path("payload");
+            onChange.accept(new Change(payload.path("conversationId").asLong(),
+                    payload.path("change").asText(), payload.path("userId").asLong()));
+        });
+        var disconnected = new AtomicBoolean();
+        var connection = current.observe(state -> {
+            if (state == HeartbeatTask.State.RECONNECTING) disconnected.set(true);
+            if (state == HeartbeatTask.State.ONLINE && disconnected.getAndSet(false)) onReconnect.run();
+        });
+        return () -> {
+            try { events.close(); } finally { connection.close(); }
+        };
+    }
+
+    public static boolean membershipDenied(Throwable failure) {
+        return "FORBIDDEN".equals(toAuthFailure(failure).code());
     }
 
     public CompletableFuture<Long> createGroup(String name, List<String> usernames) {

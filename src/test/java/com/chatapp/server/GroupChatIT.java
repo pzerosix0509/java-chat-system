@@ -201,22 +201,62 @@ class GroupChatIT {
     }
 
     @Test
-    void removedMemberCannotSendOrReadAndRemovalPersists() throws Exception {
+    void departedMembersReceiveTheirGroupChangeAndLoseChatAccess() throws Exception {
         var owner = register("owner");
         var bob = register("bob");
         var eve = register("eve");
-        long groupId = createGroup(owner, "Study", "bob", "eve");
+        var dana = register("dana");
+        long groupId = createGroup(owner, "Study", "bob", "eve", "dana");
+        var ownerEvents = groupEvents(owner);
+        var bobEvents = groupEvents(bob);
+        var danaEvents = groupEvents(dana);
+        var scope = Protocol.object().put("conversationId", groupId);
 
-        request(owner.wire(), "GROUP_REMOVE_MEMBER", Protocol.object().put("conversationId", groupId).put("userId", bob.id()));
+        request(owner.wire(), "GROUP_REMOVE_MEMBER", scope.deepCopy().put("userId", bob.id()));
+        assertGroupChange(bobEvents, groupId, "REMOVE", bob.id());
+        assertGroupChange(ownerEvents, groupId, "REMOVE", bob.id());
+        assertGroupChange(danaEvents, groupId, "REMOVE", bob.id());
+
+        request(dana.wire(), "GROUP_LEAVE", scope);
+        assertGroupChange(danaEvents, groupId, "LEFT", dana.id());
+        assertGroupChange(ownerEvents, groupId, "LEFT", dana.id());
         assertEquals(2, count("SELECT count(*) FROM conversation_members WHERE conversation_id=" + groupId + " AND left_at IS NULL"));
+        for (var former : List.of(bob, dana)) {
+            assertTrue(request(former.wire(), "GROUP_LIST", Protocol.object()).path("groups").isEmpty());
+            assertEquals("FORBIDDEN", failure(() -> send(former, groupId, "after-departure", "hi")));
+            assertEquals("FORBIDDEN", failure(() -> request(former.wire(), "CHAT_HISTORY", scope)));
+        }
 
-        assertEquals("FORBIDDEN", failure(() -> send(bob, groupId, "after-remove", "hi")));
-        assertEquals("FORBIDDEN", failure(() -> request(bob.wire(), "CHAT_HISTORY",
-                Protocol.object().put("conversationId", groupId).put("limit", 20))));
-
-        // remaining members still work
+        var ownerMessages = new LinkedBlockingQueue<JsonNode>();
+        owner.wire().onEvent(event -> {
+            if ("CHAT_MESSAGE".equals(event.path("event").asText())) ownerMessages.add(event.path("payload"));
+        });
         var ack = send(eve, groupId, "eve-ok", "still here");
-        assertEquals(eve.id(), ack.path("senderId").asLong());
+        assertEquals(ack, ownerMessages.poll(5, TimeUnit.SECONDS));
+        assertNull(bobEvents.poll(300, TimeUnit.MILLISECONDS));
+        assertNull(danaEvents.poll(300, TimeUnit.MILLISECONDS));
         assertEquals(1, count("SELECT count(*) FROM messages WHERE conversation_id=" + groupId));
+    }
+
+    private void assertGroupChange(LinkedBlockingQueue<JsonNode> events, long groupId, String type, long userId)
+            throws InterruptedException {
+        var event = events.poll(5, TimeUnit.SECONDS);
+        assertNotNull(event, "Missing " + type + " group event");
+        assertEquals(groupId, event.path("conversationId").asLong());
+        assertEquals(type, event.path("change").asText());
+        assertEquals(userId, event.path("userId").asLong());
+    }
+
+    private LinkedBlockingQueue<JsonNode> groupEvents(User user) {
+        var events = new LinkedBlockingQueue<JsonNode>();
+        user.wire().onEvent(event -> {
+            var payload = event.path("payload");
+            if ("CHAT_MESSAGE".equals(event.path("event").asText())
+                    || ("GROUP_CHANGED".equals(event.path("event").asText())
+                        && !"CREATED".equals(payload.path("change").asText()))) {
+                events.add(payload);
+            }
+        });
+        return events;
     }
 }
