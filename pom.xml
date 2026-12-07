@@ -273,6 +273,10 @@
         <configuration><includes combine.children="append">
           <include>com/chatapp/server/ChatService*</include>
           <include>com/chatapp/server/DirectMessageHandler*</include>
+          <include>com/chatapp/server/FriendshipService*</include>
+          <include>com/chatapp/server/FriendshipHandler*</include>
+          <include>com/chatapp/user/repository/FriendRequestDao*</include>
+          <include>com/chatapp/user/repository/SocialPairDao*</include>
           <include>com/chatapp/user/repository/MessageDao*</include>
           <include>com/chatapp/user/service/ChatService*</include>
           <include>com/chatapp/user/chat/ChatClientChatGateway*</include>

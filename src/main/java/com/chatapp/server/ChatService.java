@@ -6,13 +6,15 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
 
-/** Transaction boundary for direct chat. Returning from send means commit succeeded. */
+/** Transaction boundary for direct and group chat. Returning from send means commit succeeded. */
 public final class ChatService {
     private final DbUtil db;
     private final MessageDao messages = new MessageDao();
 
     public ChatService(DbUtil db) { this.db = db; }
-    public record Sent(MessageDao.Row message, long recipient) { }
+    public record Sent(MessageDao.Row message, List<Long> recipients) {
+        public long recipient() { return recipients.isEmpty() ? 0L : recipients.get(0); }
+    }
 
     public static void validateMessage(String id, String text) {
         if (id == null || !id.matches("[A-Za-z0-9_-]{1,128}") || text == null
@@ -35,9 +37,7 @@ public final class ChatService {
 
     public void checkAccess(long actor, UUID session, long conversation) throws SQLException {
         db.inTransaction(connection -> {
-            long other = messages.peer(connection, conversation, actor);
-            messages.authorize(connection, actor, session, other);
-            messages.membership(connection, conversation, actor, other);
+            authorizeConversation(connection, actor, session, conversation);
             return null;
         });
     }
@@ -45,10 +45,15 @@ public final class ChatService {
     public Sent send(long actor, UUID session, long conversation, String id, String text) throws SQLException {
         validateMessage(id, text);
         return db.inTransaction(connection -> {
+            String type = authorizeConversation(connection, actor, session, conversation);
+            var row = messages.save(connection, conversation, actor, id, text);
+            if ("GROUP".equals(type)) {
+                var recipients = messages.activeGroupMembers(connection, conversation).stream()
+                        .filter(userId -> userId != actor).toList();
+                return new Sent(row, recipients);
+            }
             long other = messages.peer(connection, conversation, actor);
-            messages.authorize(connection, actor, session, other);
-            messages.membership(connection, conversation, actor, other);
-            return new Sent(messages.save(connection, conversation, actor, id, text), other);
+            return new Sent(row, List.of(other));
         });
     }
 
@@ -58,9 +63,7 @@ public final class ChatService {
             throw new IllegalArgumentException("Invalid page");
         }
         return db.inTransaction(connection -> {
-            long other = messages.peer(connection, conversation, actor);
-            messages.authorize(connection, actor, session, other);
-            messages.membership(connection, conversation, actor, other);
+            authorizeConversation(connection, actor, session, conversation);
             return messages.history(connection, actor, conversation, cursor, limit, forward);
         });
     }
@@ -108,5 +111,18 @@ public final class ChatService {
             }
             return messages.search(connection,actor,session,conversation,term,before,limit);
         });
+    }
+
+    private String authorizeConversation(java.sql.Connection connection, long actor, UUID session, long conversation) throws SQLException {
+        String type = messages.conversationType(connection, conversation);
+        if ("GROUP".equals(type)) {
+            messages.authorizeGroup(connection, actor, session, conversation);
+            messages.groupMembership(connection, conversation, actor);
+            return type;
+        }
+        long other = messages.peer(connection, conversation, actor);
+        messages.authorize(connection, actor, session, other);
+        messages.membership(connection, conversation, actor, other);
+        return type;
     }
 }

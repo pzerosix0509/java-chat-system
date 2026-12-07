@@ -211,6 +211,23 @@ final class ServerSessionManager implements AutoCloseable {
         return result;
     }
 
+    void friendshipChanged(long first, long second) {
+        try {
+            notifications.execute(() -> {
+                for (long user : new long[]{first, second}) {
+                    Binding recipient;
+                    synchronized (this) { recipient = users.get(user); }
+                    if (recipient == null) continue;
+                    try {
+                        auth.requireUserId(recipient.token);
+                        // The client reloads its authorized view of the relationship.
+                        recipient.peer.send("FRIENDSHIP_CHANGED", Protocol.object());
+                    } catch (IOException ignored) { /* Reader or heartbeat handles disconnection. */ }
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { /* Server stopping. */ }
+    }
+
     void groupChanged(long conversationId, String change, long changedUserId) {
         if (notifications.isShutdown()) return;
         notifications.execute(() -> {
@@ -231,19 +248,21 @@ final class ServerSessionManager implements AutoCloseable {
         });
     }
 
-    void chatMessage(long user, com.chatapp.user.repository.MessageDao.Row row, ChatService chat) {
-        if (notifications.isShutdown()) return;
+    void chatMessage(List<Long> recipients, com.chatapp.user.repository.MessageDao.Row row, ChatService chat) {
+        if (notifications.isShutdown() || recipients == null) return;
         try {
             notifications.execute(() -> {
-                Binding recipient;
-                synchronized (this) { recipient = users.get(user); }
-                if (recipient == null) return; // Offline recipients recover from PostgreSQL.
-                try {
-                    authorize(recipient.peer, false);
-                    chat.checkAccess(user, SessionCredential.key(recipient.token), row.conversationId());
-                    recipient.peer.send("CHAT_MESSAGE", DirectMessageHandler.packet(row));
-                } catch (IOException | SQLException ignored) {
-                    // Delivery is best effort; never undo a committed message or fail its ACK.
+                for (long user : recipients) {
+                    Binding recipient;
+                    synchronized (this) { recipient = users.get(user); }
+                    if (recipient == null) continue; // Offline recipients recover from PostgreSQL.
+                    try {
+                        authorize(recipient.peer, false);
+                        chat.checkAccess(user, SessionCredential.key(recipient.token), row.conversationId());
+                        recipient.peer.send("CHAT_MESSAGE", DirectMessageHandler.packet(row));
+                    } catch (Exception ignored) {
+                        // Delivery is best effort; never undo a committed message or fail its ACK.
+                    }
                 }
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) { /* Server stopping. */ }
