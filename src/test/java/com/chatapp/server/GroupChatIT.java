@@ -106,6 +106,99 @@ class GroupChatIT {
         return request(creator.wire(), "GROUP_CREATE", payload).path("conversationId").asLong();
     }
 
+    @Test
+    void systemAdminReadsRealGroupsAndMembershipChanges() throws Exception {
+        var owner = register("owner");
+        var bob = register("bob");
+        var eve = register("eve");
+        var adminAccount = register("systemadmin");
+        execute("UPDATE user_roles SET role_id=(SELECT role_id FROM roles WHERE role_code='ADMIN') WHERE user_id=" + adminAccount.id());
+        var admin = wire();
+        request(admin, "AUTH_LOGIN", Protocol.object().put("identifier", "systemadmin")
+            .put("password", "ChatTest@2026").put("role", "ADMIN"));
+
+        assertTrue(request(admin, "ADMIN_LIST_GROUPS", Protocol.object()).path("items").isEmpty());
+        long group = createGroup(owner, "Zulu team", "bob");
+        long other = createGroup(owner, "Alpha team", "bob");
+        long duplicate = createGroup(owner, "Alpha team", "bob");
+        try (var anonymous = wire()) {
+            assertEquals("INVALID_SESSION", failure(() -> request(anonymous, "ADMIN_LIST_GROUPS", Protocol.object())));
+        }
+        var detail = Protocol.object().put("conversationId", group);
+        assertEquals("FORBIDDEN", failure(() -> request(owner.wire(), "ADMIN_GET_GROUP", detail)));
+        assertEquals("FORBIDDEN", failure(() -> request(eve.wire(), "ADMIN_LIST_GROUPS", Protocol.object())));
+        assertEquals("VALIDATION", failure(() -> request(admin, "ADMIN_LIST_GROUPS",
+            Protocol.object().put("direction", "INVALID"))));
+        assertEquals("VALIDATION", failure(() -> request(admin, "ADMIN_GET_GROUP",
+            Protocol.object().put("conversationId", "1"))));
+        assertEquals("NOT_FOUND", failure(() -> request(admin, "ADMIN_GET_GROUP",
+            Protocol.object().put("conversationId", Long.MAX_VALUE))));
+        assertEquals(List.of(group, other, duplicate), groupIds(request(admin, "ADMIN_LIST_GROUPS", Protocol.object())));
+        assertEquals(List.of(other, duplicate, group), groupIds(request(admin, "ADMIN_LIST_GROUPS",
+            Protocol.object().put("sortBy", "NAME").put("direction", "ASC"))));
+        assertEquals(List.of(group, other, duplicate), groupIds(request(admin, "ADMIN_LIST_GROUPS",
+            Protocol.object().put("sortBy", "NAME").put("direction", "DESC"))));
+        assertEquals(List.of(other, duplicate), groupIds(request(admin, "ADMIN_LIST_GROUPS",
+            Protocol.object().put("keyword", "  ALPHA  "))));
+        assertTrue(groupIds(request(admin, "ADMIN_LIST_GROUPS", Protocol.object().put("keyword", "%"))).isEmpty());
+        execute("UPDATE chat_groups SET created_at=CASE WHEN conversation_id=" + group
+            + " THEN '2020-01-01T00:00:00Z'::timestamptz ELSE '2021-01-01T00:00:00Z'::timestamptz END");
+        assertEquals(List.of(group, other, duplicate), groupIds(request(admin, "ADMIN_LIST_GROUPS",
+            Protocol.object().put("sortBy", "CREATED").put("direction", "ASC"))));
+        assertEquals(List.of(other, duplicate, group), groupIds(request(admin, "ADMIN_LIST_GROUPS",
+            Protocol.object().put("sortBy", "CREATED").put("direction", "DESC"))));
+
+        request(owner.wire(), "GROUP_ADD_MEMBER", detail.deepCopy().put("username", "eve"));
+        request(owner.wire(), "GROUP_PROMOTE_MEMBER", detail.deepCopy().put("userId", bob.id()));
+        request(owner.wire(), "GROUP_RENAME", detail.deepCopy().put("groupName", "Renamed team"));
+        var after = request(admin, "ADMIN_GET_GROUP", detail);
+        assertEquals("Renamed team", after.at("/group/group_name").asText());
+        assertEquals("owner", after.at("/group/creator_name").asText());
+        assertEquals(3, after.at("/group/member_count").asInt());
+        assertEquals(2, after.at("/group/admin_count").asInt());
+        assertEquals(List.of("ADMIN", "ADMIN", "MEMBER"), fields(after, "member_role"));
+        assertEquals(List.of("owner@example.test", "bob@example.test", "eve@example.test"), fields(after, "email"));
+        assertFalse(after.path("items").get(0).has("password_hash"));
+        assertEquals("FORBIDDEN", failure(() -> request(bob.wire(), "ADMIN_GET_GROUP", detail)));
+
+        execute("UPDATE users SET status='LOCKED' WHERE user_id=" + eve.id());
+        assertTrue(fields(request(admin, "ADMIN_GET_GROUP", detail), "status").contains("LOCKED"));
+        request(owner.wire(), "GROUP_REMOVE_MEMBER", detail.deepCopy().put("userId", bob.id()));
+        var removed = request(admin, "ADMIN_GET_GROUP", detail);
+        assertEquals(2, removed.at("/group/member_count").asInt());
+        assertEquals(1, removed.at("/group/admin_count").asInt());
+        assertEquals(List.of("owner", "eve"), fields(removed, "username"));
+        assertEquals(1, count("SELECT count(*) FROM conversation_members WHERE conversation_id=" + group
+            + " AND user_id=" + bob.id() + " AND left_at IS NOT NULL"));
+
+        // Insert a test-only set of DB rows to cross the frame-size page boundary.
+        execute("INSERT INTO users(username,full_name,email,password_hash) "
+            + "SELECT 'pageuser'||i,'Page user '||i,'page'||i||'@example.test','fixture' FROM generate_series(1,11) i");
+        execute("INSERT INTO conversation_members(conversation_id,user_id,member_role) SELECT " + group
+            + ",user_id,'MEMBER' FROM users WHERE username LIKE 'pageuser%'");
+        var pageOne = request(admin, "ADMIN_GET_GROUP", detail);
+        assertTrue(pageOne.path("hasNext").asBoolean());
+        int pageSize = com.chatapp.common.network.DomainRequest.ADMIN_PAGE_SIZE;
+        assertEquals(pageSize, pageOne.path("items").size());
+        long cursor = pageOne.path("items").get(pageSize - 1).path("user_id").asLong();
+        var pageTwo = request(admin, "ADMIN_GET_GROUP", detail.deepCopy().put("afterUserId", cursor));
+        assertFalse(pageTwo.path("hasNext").asBoolean());
+        assertEquals(13 - pageSize, pageTwo.path("items").size());
+        assertTrue(pageTwo.path("items").get(0).path("user_id").asLong() > cursor);
+    }
+
+    private static List<Long> groupIds(JsonNode response) {
+        List<Long> ids = new ArrayList<>();
+        response.path("items").forEach(row -> ids.add(row.path("conversation_id").asLong()));
+        return ids;
+    }
+
+    private static List<String> fields(JsonNode response, String field) {
+        List<String> values = new ArrayList<>();
+        response.path("items").forEach(row -> values.add(row.path(field).asText()));
+        return values;
+    }
+
     private ObjectNode sendPayload(long conversation, String key, String text) {
         return Protocol.object().put("conversationId", conversation).put("clientMessageId", key).put("text", text);
     }

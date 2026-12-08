@@ -2,9 +2,6 @@ package com.chatapp.admin.controller;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Locale;
 import java.util.function.Consumer;
 
 import org.kordamp.ikonli.javafx.FontIcon;
@@ -14,6 +11,7 @@ import com.chatapp.admin.dto.GroupRow;
 import com.chatapp.admin.navigation.AdminRoute;
 import com.chatapp.admin.service.GroupAdminService;
 
+import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyIntegerWrapper;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringWrapper;
@@ -34,8 +32,10 @@ public class GroupListController {
     private static final DateTimeFormatter DATE_TIME_FORMAT =
         DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm");
 
-    private final GroupAdminService groupService =
-        GroupAdminService.getInstance();
+    private GroupAdminService groupService;
+    private GroupAdminService.Filters appliedFilters = GroupAdminService.Filters.DEFAULT;
+    private long requestVersion;
+    @FXML private Label groupListState;
 
     @FXML
     private TextField keywordField;
@@ -74,7 +74,24 @@ public class GroupListController {
     private void initialize() {
         configureFilters();
         configureTable();
+        groupsTable.setPlaceholder(new Label("Chưa tải danh sách nhóm."));
+    }
+
+    public void load(GroupAdminService service, GroupAdminService.Filters filters) {
+        groupService = service;
+        appliedFilters = filters;
+        keywordField.setText(filters.keyword());
+        sortFieldFilter.setValue("CREATED".equals(filters.sortBy()) ? "Thời gian tạo" : "Tên nhóm");
+        sortDirectionFilter.setValue(switch (filters.direction()) {
+            case "ASC" -> "Tăng dần";
+            case "DESC" -> "Giảm dần";
+            default -> null;
+        });
         refreshGroups();
+    }
+
+    public GroupAdminService.Filters appliedFilters() {
+        return appliedFilters;
     }
 
     public void setViewGroupHandler(Consumer<GroupRow> viewGroupHandler) {
@@ -86,6 +103,13 @@ public class GroupListController {
 
     @FXML
     private void applyFilters() {
+        String direction = switch (sortDirectionFilter.getValue() == null ? "" : sortDirectionFilter.getValue()) {
+            case "Tăng dần" -> "ASC";
+            case "Giảm dần" -> "DESC";
+            default -> "";
+        };
+        appliedFilters = new GroupAdminService.Filters(keywordField.getText().strip(),
+            "Thời gian tạo".equals(sortFieldFilter.getValue()) ? "CREATED" : "NAME", direction);
         refreshGroups();
     }
 
@@ -93,7 +117,8 @@ public class GroupListController {
     private void resetFilters() {
         keywordField.clear();
         sortFieldFilter.setValue("Tên nhóm");
-        sortDirectionFilter.setValue("Tăng dần");
+        sortDirectionFilter.setValue(null);
+        appliedFilters = GroupAdminService.Filters.DEFAULT;
         refreshGroups();
     }
 
@@ -101,7 +126,7 @@ public class GroupListController {
         sortFieldFilter.getItems().setAll("Tên nhóm", "Thời gian tạo");
         sortDirectionFilter.getItems().setAll("Tăng dần", "Giảm dần");
         sortFieldFilter.setValue("Tên nhóm");
-        sortDirectionFilter.setValue("Tăng dần");
+        sortDirectionFilter.setPromptText("Mặc định");
     }
 
     private void configureTable() {
@@ -137,7 +162,7 @@ public class GroupListController {
 
         creatorColumn.setCellValueFactory(
             data -> new ReadOnlyStringWrapper(
-                data.getValue().getCreator().getFullName()
+                data.getValue().getCreatorName()
             )
         );
         createdAtColumn.setCellValueFactory(
@@ -191,35 +216,26 @@ public class GroupListController {
         });
     }
 
+    @FXML
     private void refreshGroups() {
-        String keyword = keywordField.getText()
-            .trim()
-            .toLowerCase(Locale.ROOT);
-
-        List<GroupRow> filtered = groupService.getGroups().stream()
-            .filter(group -> group.getName()
-                .toLowerCase(Locale.ROOT)
-                .contains(keyword))
-            .sorted(createComparator())
-            .toList();
-
-        groupsTable.setItems(FXCollections.observableArrayList(filtered));
-        groupsTable.refresh();
-    }
-
-    private Comparator<GroupRow> createComparator() {
-        Comparator<GroupRow> comparator = "Thời gian tạo".equals(
-            sortFieldFilter.getValue()
-        )
-            ? Comparator.comparing(GroupRow::getCreatedAt)
-            : Comparator.comparing(
-                GroupRow::getName,
-                String.CASE_INSENSITIVE_ORDER
-            );
-
-        if ("Giảm dần".equals(sortDirectionFilter.getValue())) {
-            comparator = comparator.reversed();
-        }
-        return comparator;
+        if (groupService == null) return;
+        long version = ++requestVersion;
+        var filters = appliedFilters;
+        groupsTable.getItems().clear();
+        groupsTable.setPlaceholder(new Label("Đang tải nhóm…"));
+        groupListState.setText("Đang tải nhóm…");
+        groupService.list(filters).whenCompleteAsync((groups, failure) -> {
+            if (version != requestVersion) return;
+            if (failure != null) {
+                groupListState.setText(GroupAdminService.errorMessage(failure));
+                groupsTable.setPlaceholder(new Label("Không thể tải danh sách nhóm."));
+                return;
+            }
+            groupsTable.getSortOrder().clear();
+            groupsTable.setItems(FXCollections.observableArrayList(groups));
+            groupsTable.setPlaceholder(new Label(filters.keyword().isEmpty()
+                ? "Chưa có nhóm chat." : "Không có nhóm phù hợp bộ lọc."));
+            groupListState.setText("Số nhóm: " + groups.size());
+        }, Platform::runLater);
     }
 }

@@ -7,7 +7,11 @@ import java.util.List;
 public final class GroupRow {
 
     public record MemberRow(
-        UserRow user,
+        long id,
+        String username,
+        String fullName,
+        String email,
+        UserRow.Status status,
         LocalDate joinedAt,
         boolean administrator
     ) {
@@ -15,7 +19,7 @@ public final class GroupRow {
 
     private final long id;
     private final String name;
-    private final UserRow creator;
+    private final String creatorName;
     private final LocalDateTime createdAt;
     private final int memberCount;
     private final int adminCount;
@@ -24,7 +28,7 @@ public final class GroupRow {
     public GroupRow(
         long id,
         String name,
-        UserRow creator,
+        String creatorName,
         LocalDateTime createdAt,
         int memberCount,
         int adminCount,
@@ -32,7 +36,7 @@ public final class GroupRow {
     ) {
         this.id = id;
         this.name = name;
-        this.creator = creator;
+        this.creatorName = creatorName;
         this.createdAt = createdAt;
         this.memberCount = memberCount;
         this.adminCount = adminCount;
@@ -47,8 +51,8 @@ public final class GroupRow {
         return name;
     }
 
-    public UserRow getCreator() {
-        return creator;
+    public String getCreatorName() {
+        return creatorName;
     }
 
     public LocalDateTime getCreatedAt() {

@@ -36,6 +36,7 @@ public final class AccountAuthService {
         var sessions = new ServerSessionManager(this, database, clock, timeout);
         router.secure(sessions);
         new AdminUsers(database, passwords, sessions).register(router);
+        GroupAdminDao.register(router, database);
         router.registerPublic(DomainRequest.AUTH_REGISTER.name(), withPasswordCapacity((payload, peer) ->
             bindResult(sessions, peer, register(payload))));
         router.registerPublic(DomainRequest.AUTH_LOGIN.name(), withPasswordCapacity((payload, peer) ->

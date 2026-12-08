@@ -48,11 +48,16 @@
         <Region HBox.hgrow="ALWAYS" />
         <Button text="Áp dụng"
                 onAction="#applyFilters"
-                styleClass="button-primary,filter-button" />
+                styleClass="button-primary,filter-button">
+            <graphic><FontIcon iconLiteral="fas-filter" iconSize="12" /></graphic>
+        </Button>
+        <Button text="Làm mới" onAction="#refreshGroups" styleClass="button-outline,filter-button" />
         <Button text="Đặt lại"
                 onAction="#resetFilters"
                 styleClass="button-outline,filter-button" />
     </FilterBar>
+
+    <Label fx:id="groupListState" wrapText="true" />
 
     <VBox styleClass="table-card" VBox.vgrow="ALWAYS">
         <SortableTableView fx:id="groupsTable" VBox.vgrow="ALWAYS">
@@ -61,7 +66,7 @@
                 <TableColumn fx:id="creatorColumn" text="NGƯỜI TẠO" prefWidth="175" />
                 <TableColumn fx:id="createdAtColumn" text="THỜI GIAN TẠO" prefWidth="155" />
                 <TableColumn fx:id="memberCountColumn" text="THÀNH VIÊN" prefWidth="120" />
-                <TableColumn fx:id="adminCountColumn" text="ADMIN" prefWidth="90" />
+                <TableColumn fx:id="adminCountColumn" text="ADMIN NHÓM" prefWidth="90" />
                 <TableColumn fx:id="actionColumn" text="THAO TÁC" prefWidth="125" sortable="false" />
             </columns>
         </SortableTableView>
