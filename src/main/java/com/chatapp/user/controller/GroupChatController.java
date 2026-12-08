@@ -1,6 +1,5 @@
 package com.chatapp.user.controller;
 
-import com.chatapp.common.network.HeartbeatTask;
 import com.chatapp.user.auth.AuthFailure;
 import com.chatapp.user.chat.ChatClientChatGateway;
 import com.chatapp.user.chat.ChatGateway;
@@ -15,7 +14,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletionException;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -47,11 +45,17 @@ public final class GroupChatController implements AutoCloseable {
     private AutoCloseable subscription;
     private AutoCloseable groupEventSubscription;
     private boolean loading;
-    private boolean removed;
+    private boolean refreshHistory;
+    private boolean member;
+    private boolean closed;
+    private long membershipVersion;
+    private long accessVersion;
+    private long nameVersion;
 
     @FXML
     private void initialize() {
         messagesList.setItems(rows);
+        setComposerEnabled(false);
     }
 
     public void setGroup(GroupService.Group group) { this.group = group; }
@@ -71,7 +75,7 @@ public final class GroupChatController implements AutoCloseable {
 
     @FXML
     private void handleLoadMore() {
-        if (group == null || loading || messages.isEmpty()) return;
+        if (!member || loading || messages.isEmpty()) return;
         Long before = messages.get(0).messageId();
         if (before == null) { statusLabel.setText("Không thể tải thêm khi còn tin đang gửi."); return; }
         loadHistory(before, false);
@@ -79,18 +83,21 @@ public final class GroupChatController implements AutoCloseable {
 
     @FXML
     private void handleSend() {
-        if (group == null || removed) { statusLabel.setText("Bạn không còn trong nhóm này."); return; }
+        if (!member) return;
         String text = messageField.getText() == null ? "" : messageField.getText().strip();
         if (text.isEmpty()) return;
         long myId = session.current().map(result -> result.userId()).orElse(-1L);
         String clientId = UUID.randomUUID().toString();
+        long access = accessVersion;
         ChatMessageView pending = new ChatMessageView(null, clientId, group.conversationId(), myId, text, java.time.Instant.now(), ChatMessageView.DeliveryState.PENDING);
         upsert(pending);
         messageField.clear();
         gateway.send(clientId, group.conversationId(), text).whenCompleteAsync((ack, failure) -> {
+            if (closed || access != accessVersion) return;
             if (failure != null) {
                 upsert(new ChatMessageView(null, clientId, group.conversationId(), myId, text, pending.createdAt(), ChatMessageView.DeliveryState.FAILED));
-                statusLabel.setText("Gửi thất bại: " + AuthFailure.message(unwrap(failure)));
+                statusLabel.setText("Gửi thất bại: " + AuthFailure.message(failure));
+                loadMembers();
                 return;
             }
             upsert(new ChatMessageView(ack.messageId(), ack.clientMessageId(), group.conversationId(), myId, ack.text(), ack.createdAt(), ChatMessageView.DeliveryState.SENT));
@@ -99,36 +106,81 @@ public final class GroupChatController implements AutoCloseable {
     }
 
     private void refresh() {
-        if (group == null) return;
+        if (closed || groups == null || group == null) return;
+        loadGroupName();
+        refreshHistory = true;
         loadMembers();
-        loadHistory(null, true);
     }
 
     private void loadMembers() {
+        long version = ++membershipVersion;
         groups.listMembers(group.conversationId()).whenCompleteAsync((result, failure) -> {
-            if (failure != null) { statusLabel.setText(AuthFailure.message(unwrap(failure))); return; }
+            if (closed || version != membershipVersion) return;
+            if (failure != null) {
+                if (GroupService.membershipDenied(failure)) loseMembership();
+                else statusLabel.setText(AuthFailure.message(failure));
+                return;
+            }
+            long myId = session.current().map(r -> r.userId()).orElse(-1L);
+            if (result.stream().noneMatch(candidate -> candidate.userId() == myId)) {
+                loseMembership();
+                return;
+            }
+            boolean resumed = !member;
+            member = true;
+            setComposerEnabled(true);
             names.clear();
             for (var member : result) names.put(member.userId(), member.username());
-            long myId = session.current().map(r -> r.userId()).orElse(-1L);
-            boolean stillMember = result.stream().anyMatch(member -> member.userId() == myId);
-            if (!stillMember) {
-                removed = true;
-                sendButton.setDisable(true);
-                messageField.setDisable(true);
-                statusLabel.setText("Bạn đã bị xóa khỏi nhóm hoặc không còn là thành viên.");
-            }
             membersLabel.setText("Thành viên (" + result.size() + "): " + String.join(", ", result.stream().map(m -> "@" + m.username() + (m.online() ? " (online)" : "")).toList()));
             render();
+            if (resumed || refreshHistory) {
+                refreshHistory = false;
+                loadHistory(null, true);
+            }
         }, Platform::runLater);
     }
 
+    private void loadGroupName() {
+        long version = ++nameVersion;
+        groups.findGroup(group.conversationId()).thenAcceptAsync(result -> {
+            if (!closed && version == nameVersion) {
+                result.ifPresent(current -> groupNameLabel.setText(current.groupName()));
+            }
+        }, Platform::runLater);
+    }
+
+    private void loseMembership() {
+        member = false;
+        accessVersion++;
+        loading = false;
+        refreshHistory = false;
+        setComposerEnabled(false);
+        messageField.clear();
+        names.clear();
+        messages.clear();
+        rows.clear();
+        membersLabel.setText("");
+        statusLabel.setText("Bạn không còn là thành viên của nhóm này.");
+    }
+
+    private void setComposerEnabled(boolean enabled) {
+        sendButton.setDisable(!enabled);
+        messageField.setDisable(!enabled);
+    }
+
     private void loadHistory(Long beforeMessageId, boolean replace) {
-        if (group == null || loading) return;
+        if (!member || loading) return;
+        long access = accessVersion;
         loading = true;
         statusLabel.setText("Đang tải tin nhắn...");
         gateway.history(group.conversationId(), beforeMessageId, 30).whenCompleteAsync((page, failure) -> {
+            if (closed || access != accessVersion) return;
             loading = false;
-            if (failure != null) { statusLabel.setText(AuthFailure.message(unwrap(failure))); return; }
+            if (failure != null) {
+                statusLabel.setText(AuthFailure.message(failure));
+                loadMembers();
+                return;
+            }
             if (replace) messages.clear();
             for (ChatMessageView message : page) upsert(message);
             statusLabel.setText(messages.isEmpty() ? "Chưa có tin nhắn." : "");
@@ -139,22 +191,17 @@ public final class GroupChatController implements AutoCloseable {
     private void subscribe() {
         if (subscription != null) return;
         subscription = gateway.onMessage(message -> Platform.runLater(() -> {
-            if (group == null || message.conversationId() != group.conversationId()) return;
+            if (closed || !member || message.conversationId() != group.conversationId()) return;
             upsert(message);
             render();
         }));
-        HeartbeatTask transport = session.transport();
-        if (transport != null) {
-            groupEventSubscription = transport.onEvent(event -> {
-                if (!"GROUP_CHANGED".equals(event.path("event").asText())) return;
-                var payload = event.path("payload");
-                if (payload.path("conversationId").asLong() != (group == null ? -1 : group.conversationId())) return;
-                Platform.runLater(() -> {
-                    statusLabel.setText("Nhóm vừa được cập nhật (" + payload.path("change").asText("") + ").");
-                    refresh();
-                });
-            });
-        }
+        groupEventSubscription = groups.observeChanges(change -> Platform.runLater(() -> {
+            if (closed || change.conversationId() != group.conversationId()) return;
+            long userId = session.current().map(result -> result.userId()).orElse(-1L);
+            if (change.endsMembership(userId)) loseMembership();
+            if ("RENAMED".equals(change.type()) || !member) loadGroupName();
+            if (!"RENAMED".equals(change.type()) || !member) loadMembers();
+        }), () -> Platform.runLater(this::refresh));
     }
 
     private void upsert(ChatMessageView message) {
@@ -201,14 +248,10 @@ public final class GroupChatController implements AutoCloseable {
 
     @Override
     public void close() {
+        closed = true;
         try { if (subscription != null) subscription.close(); } catch (Exception ignored) { }
         try { if (groupEventSubscription != null) groupEventSubscription.close(); } catch (Exception ignored) { }
         gateway.close();
     }
 
-    private static Throwable unwrap(Throwable failure) {
-        Throwable cause = failure;
-        while (cause instanceof CompletionException && cause.getCause() != null) cause = cause.getCause();
-        return cause == null ? failure : cause;
-    }
 }

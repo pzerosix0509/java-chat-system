@@ -5,7 +5,6 @@ import com.chatapp.user.navigation.UserRoute;
 import com.chatapp.user.service.GroupService;
 import com.chatapp.user.session.UserSession;
 import java.util.Locale;
-import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyStringWrapper;
@@ -20,7 +19,7 @@ import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 
 /** Lists groups visible to the current user and opens group management screens. */
-public final class GroupListController {
+public final class GroupListController implements AutoCloseable {
     @FXML private TextField filterField;
     @FXML private Button refreshButton;
     @FXML private Button createButton;
@@ -38,6 +37,9 @@ public final class GroupListController {
     private final ObservableList<GroupService.Group> source = FXCollections.observableArrayList();
     private FilteredList<GroupService.Group> filtered;
     private GroupService groups;
+    private AutoCloseable groupChanges;
+    private long loadVersion;
+    private boolean closed;
     private Consumer<UserRoute> navigation = route -> { };
     private Consumer<GroupService.Group> openSettings = group -> { };
     private Consumer<GroupService.Group> openChat = group -> { };
@@ -67,8 +69,18 @@ public final class GroupListController {
 
     public void onShow() {
         var transport = session.transport();
-        if (transport == null) { groups = null; statusLabel.setText("Phiên đăng nhập không còn hiệu lực."); return; }
+        if (transport == null) { statusLabel.setText("Phiên đăng nhập không còn hiệu lực."); return; }
         groups = new GroupService(transport);
+        if (groupChanges == null) {
+            long userId = session.current().map(result -> result.userId()).orElse(-1L);
+            groupChanges = groups.observeChanges(change -> Platform.runLater(() -> {
+                if (closed) return;
+                if (change.endsMembership(userId)) {
+                    source.removeIf(group -> group.conversationId() == change.conversationId());
+                }
+                loadGroups();
+            }), () -> Platform.runLater(this::loadGroups));
+        }
         loadGroups();
     }
 
@@ -88,13 +100,20 @@ public final class GroupListController {
     }
 
     private void loadGroups() {
-        if (groups == null) { onShow(); if (groups == null) return; }
+        if (closed || groups == null) return;
+        long version = ++loadVersion;
         refreshButton.setDisable(true);
         statusLabel.setText("Đang tải nhóm…");
         groups.listGroups().whenCompleteAsync((result, failure) -> {
+            if (closed || version != loadVersion) return;
             refreshButton.setDisable(false);
-            if (failure != null) { statusLabel.setText(AuthFailure.message(unwrap(failure))); return; }
-            source.setAll(result); filter(filterField.getText());
+            if (failure != null) { statusLabel.setText(AuthFailure.message(failure)); return; }
+            var selected = groupsTable.getSelectionModel().getSelectedItem();
+            source.setAll(result);
+            if (selected != null) {
+                filtered.stream().filter(group -> group.conversationId() == selected.conversationId())
+                        .findFirst().ifPresent(groupsTable.getSelectionModel()::select);
+            }
             statusLabel.setText(result.isEmpty() ? "Chưa có nhóm chat." : result.size() + " nhóm chat.");
         }, Platform::runLater);
     }
@@ -104,9 +123,9 @@ public final class GroupListController {
         if (filtered != null) filtered.setPredicate(group -> query.isEmpty() || group.groupName().toLowerCase(Locale.ROOT).contains(query));
     }
 
-    private static Throwable unwrap(Throwable failure) {
-        Throwable cause = failure;
-        while (cause instanceof CompletionException && cause.getCause() != null) cause = cause.getCause();
-        return cause;
+    @Override
+    public void close() throws Exception {
+        closed = true;
+        if (groupChanges != null) groupChanges.close();
     }
 }

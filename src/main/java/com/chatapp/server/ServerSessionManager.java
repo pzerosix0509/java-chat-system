@@ -229,23 +229,31 @@ final class ServerSessionManager implements AutoCloseable {
     }
 
     void groupChanged(long conversationId, String change, long changedUserId) {
-        if (notifications.isShutdown()) return;
-        notifications.execute(() -> {
-            try {
-                var payload = Protocol.object().put("conversationId", conversationId)
-                        .put("change", change).put("userId", changedUserId);
-                for (long userId : presence.activeGroupMembers(conversationId)) {
-                    Binding recipient;
-                    synchronized (this) { recipient = users.get(userId); }
-                    if (recipient != null) {
-                        try { recipient.peer.send("GROUP_CHANGED", payload); }
-                        catch (IOException ignored) { }
+        try {
+            notifications.execute(() -> {
+                try {
+                    var payload = Protocol.object().put("conversationId", conversationId)
+                            .put("change", change).put("userId", changedUserId);
+                    var recipients = new HashSet<>(presence.activeGroupMembers(conversationId));
+                    if ("REMOVE".equals(change) || "LEFT".equals(change)) {
+                        // The departing member is already absent from the active membership query.
+                        recipients.add(changedUserId);
                     }
+                    for (long userId : recipients) {
+                        Binding recipient;
+                        synchronized (this) { recipient = users.get(userId); }
+                        if (recipient != null) {
+                            try {
+                                authorize(recipient.peer, false);
+                                recipient.peer.send("GROUP_CHANGED", payload);
+                            } catch (IOException ignored) { /* Recipient disconnected or session expired. */ }
+                        }
+                    }
+                } catch (SQLException failure) {
+                    LoggerFactory.getLogger(ServerSessionManager.class).warn("Group event lookup failed ({})", failure.getSQLState());
                 }
-            } catch (SQLException failure) {
-                LoggerFactory.getLogger(ServerSessionManager.class).warn("Group event lookup failed ({})", failure.getSQLState());
-            }
-        });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { /* Server stopping. */ }
     }
 
     void chatMessage(List<Long> recipients, com.chatapp.user.repository.MessageDao.Row row, ChatService chat) {
