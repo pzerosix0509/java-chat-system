@@ -403,6 +403,41 @@ class JavaFxBootstrapIT {
         fail("Expected group UI state did not appear");
     }
 
+    @Test
+    void adminGroupScreensUseDefaultOrderAndFilterIcon() throws Exception {
+        onFxThread(() -> {
+            var loader = new FXMLLoader(AdminApp.class.getResource("/fxml/admin/group_list.fxml"));
+            Parent root = loader.load();
+            var order = (javafx.scene.control.ComboBox<?>) loader.getNamespace().get("sortDirectionFilter");
+            assertNull(order.getValue());
+            assertEquals("Mặc định", order.getPromptText());
+            assertEquals(List.of("Tăng dần", "Giảm dần"), order.getItems());
+            assertTrue(root.lookupAll(".button").stream().anyMatch(node ->
+                node instanceof Button button && "Áp dụng".equals(button.getText())
+                    && button.getGraphic() instanceof org.kordamp.ikonli.javafx.FontIcon icon
+                    && "fas-filter".equals(icon.getIconLiteral())));
+            assertNotNull(FXMLLoader.load(AdminApp.class.getResource("/fxml/admin/group_detail.fxml")));
+        });
+    }
+
+    @Test
+    void adminSpamScreensUseSchemaBackedControls() throws Exception {
+        onFxThread(() -> {
+            var list = new FXMLLoader(AdminApp.class.getResource("/fxml/admin/spam_reports.fxml"));
+            Parent root = list.load();
+            assertTrue(root.lookupAll(".button").stream().anyMatch(node ->
+                node instanceof Button button && "Áp dụng".equals(button.getText())
+                    && button.getGraphic() instanceof org.kordamp.ikonli.javafx.FontIcon icon
+                    && "fas-filter".equals(icon.getIconLiteral())));
+            var detail = new FXMLLoader(AdminApp.class.getResource("/fxml/admin/spam_report_detail.fxml"));
+            detail.load();
+            assertTrue(detail.getNamespace().containsKey("messageReferenceLabel"));
+            assertTrue(detail.getNamespace().containsKey("reviewSummaryLabel"));
+            assertFalse(detail.getNamespace().containsKey("evidenceList"));
+            assertFalse(detail.getNamespace().containsKey("reporterMessageArea"));
+        });
+    }
+
     private static void onFxThread(ThrowingRunnable action) throws Exception {
         CompletableFuture<Void> result = new CompletableFuture<>();
         Platform.runLater(() -> {
