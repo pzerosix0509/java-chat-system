@@ -4,19 +4,18 @@ import java.util.Objects;
 
 public record FriendStatRow(
     UserRow user,
-    int directFriends,
-    int secondDegreeFriends
+    long directFriends,
+    long secondDegreeFriends,
+    long totalConnections
 ) {
     public FriendStatRow {
         Objects.requireNonNull(user, "user");
-        if (directFriends < 0 || secondDegreeFriends < 0) {
+        if (directFriends < 0 || secondDegreeFriends < 0 || totalConnections < directFriends
+                || totalConnections - directFriends != secondDegreeFriends) {
             throw new IllegalArgumentException(
-                "Số lượng bạn bè không được âm"
+                "Số lượng bạn bè không nhất quán"
             );
         }
     }
 
-    public int totalConnections() {
-        return directFriends + secondDegreeFriends;
-    }
 }

@@ -11,6 +11,7 @@ import com.chatapp.admin.dto.GroupRow;
 import com.chatapp.admin.service.GroupAdminService;
 import com.chatapp.admin.dto.SpamReportRow;
 import com.chatapp.admin.service.SpamReportService;
+import com.chatapp.admin.service.StatisticsService;
 import com.chatapp.admin.dto.UserRow;
 import com.chatapp.admin.navigation.AdminNavigator;
 import com.chatapp.admin.navigation.AdminRoute;
@@ -212,6 +213,15 @@ public class AdminShellController {
             if (adminProfile != null) {
                 dashboardController.setAdminProfile(adminProfile);
             }
+            return;
+        }
+
+        if (route == AdminRoute.NEW_USERS && authService != null) {
+            loader.<NewUsersController>getController().load(new StatisticsService(authService.transport()));
+            return;
+        }
+        if (route == AdminRoute.FRIEND_COUNTS && authService != null) {
+            loader.<FriendCountsController>getController().load(new StatisticsService(authService.transport()));
             return;
         }
 

@@ -22,7 +22,7 @@
             <HBox spacing="10" alignment="BOTTOM_LEFT">
                 <VBox spacing="6" HBox.hgrow="ALWAYS" styleClass="filter-field,filter-grow">
                     <Label text="TÌM KIẾM" styleClass="filter-label" />
-                    <TextField fx:id="keywordField" promptText="Họ tên, username hoặc email..."
+                    <TextField fx:id="keywordField" promptText="Họ tên hoặc username..."
                                onAction="#applyFilters" styleClass="filter-input" />
                 </VBox>
                 <VBox spacing="6" styleClass="filter-field">
@@ -60,8 +60,7 @@
             <columns>
                 <TableColumn fx:id="userColumn" text="NGƯỜI DÙNG" prefWidth="220" />
                 <TableColumn fx:id="emailColumn" text="EMAIL" prefWidth="190" />
-                <TableColumn fx:id="createdAtColumn" text="THỜI GIAN TẠO" prefWidth="155" />
-                <TableColumn fx:id="activityColumn" text="HOẠT ĐỘNG GẦN ĐÂY" prefWidth="170" />
+                <TableColumn fx:id="createdAtColumn" text="THỜI GIAN TẠO (UTC+7)" prefWidth="155" />
                 <TableColumn fx:id="statusColumn" text="TRẠNG THÁI" prefWidth="125" />
             </columns>
         </SortableTableView>

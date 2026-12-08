@@ -264,6 +264,95 @@ class FriendshipIT {
     @FunctionalInterface
     private interface SqlAction { long run() throws SQLException; }
 
+    @Test
+    void adminStatisticsReadRealGraphAndVietnamRegistrationDays() throws Exception {
+        execute(Files.readString(Path.of("database/sql/schema/60_views.sql")));
+        User a = register("stats_a"), b = register("stats_b"), c = register("stats_c"),
+            d = register("stats_d"), e = register("stats_e"), f = register("stats_f");
+        var viewer = register("stats_admin");
+        execute("UPDATE user_roles SET role_id=(SELECT role_id FROM roles WHERE role_code='ADMIN') WHERE user_id=" + viewer.id());
+        var socket = new ChatClient("127.0.0.1", port, TIMEOUT);
+        clients.add(socket);
+        var admin = new User(viewer.id(), viewer.name(), socket, new LinkedBlockingQueue<>());
+        request(admin, "AUTH_LOGIN", Protocol.object().put("identifier", viewer.name())
+            .put("password", "SocialTest@2026").put("role", "ADMIN"));
+        String registrations = "ADMIN_LIST_NEW_USERS", friends = "ADMIN_LIST_FRIEND_COUNTS";
+        assertCode("FORBIDDEN", a, registrations, Protocol.object());
+        assertCode("FORBIDDEN", a, friends, Protocol.object());
+        try (var anonymous = new ChatClient("127.0.0.1", port, TIMEOUT)) {
+            var failure = assertThrows(CompletionException.class,
+                () -> anonymous.request(friends, Protocol.object(), TIMEOUT).join());
+            assertEquals("INVALID_SESSION", assertInstanceOf(Protocol.Failure.class, failure.getCause()).code());
+        }
+        assertCode("VALIDATION", admin, registrations, Protocol.object().put("from", "2026-12-10").put("to", "2026-12-08"));
+        assertCode("VALIDATION", admin, friends, Protocol.object().put("count", -1).put("comparison", "GT"));
+        assertCode("VALIDATION", admin, friends, Protocol.object().put("comparison", "EQ"));
+
+        setRegistration(a, "2026-12-07T16:59:59.999999Z");
+        setRegistration(b, "2026-12-07T17:00:00Z");
+        setRegistration(c, "2026-12-09T16:59:59.999999Z");
+        setRegistration(d, "2026-12-09T17:00:00Z");
+        setRegistration(e, "2026-12-07T17:00:00Z");
+        setRegistration(f, "2026-12-01T00:00:00Z");
+        execute("UPDATE users SET status='DELETED', deleted_at=clock_timestamp() WHERE user_id=" + e.id());
+        execute("UPDATE users SET status='LOCKED' WHERE user_id=" + c.id());
+        var dates = Protocol.object().put("from", "2026-12-08").put("to", "2026-12-09");
+        assertEquals(List.of(c.name(), b.name()), names(request(admin, registrations, dates)));
+        assertEquals(List.of(b.name(), c.name()), names(request(admin, registrations, dates.deepCopy()
+            .put("sortBy", "NAME").put("direction", "ASC"))));
+        assertEquals(List.of(b.name()), names(request(admin, registrations, dates.deepCopy().put("keyword", " STATS_B "))));
+        assertTrue(names(request(admin, registrations, dates.deepCopy().put("keyword", "no-match"))).isEmpty());
+        execute("UPDATE users SET status='ACTIVE', deleted_at=NULL WHERE user_id IN (" + c.id() + "," + e.id() + ")");
+
+        // A-B-C makes a cycle. Both B and C lead to D.
+        for (List<User> edge : List.of(List.of(a,b), List.of(a,c), List.of(b,c), List.of(b,d), List.of(c,d), List.of(d,e))) {
+            execute("INSERT INTO friendships(user_low_id,user_high_id) VALUES (" + edge.get(0).id() + "," + edge.get(1).id() + ")");
+        }
+        sendRequest(a, f);
+        assertCounts(admin, a.name(), 2, 1, 3);
+        assertCounts(admin, b.name(), 3, 1, 4);
+        assertCounts(admin, e.name(), 1, 2, 3);
+        assertCounts(admin, f.name(), 0, 0, 0);
+        assertEquals(List.of(f.name()), names(request(admin, friends, Protocol.object().put("comparison", "EQ").put("count", 0))));
+        assertEquals(List.of(e.name(), f.name()), names(request(admin, friends, Protocol.object().put("comparison", "LT").put("count", 2))));
+        assertEquals(List.of(b.name(), c.name(), d.name()), names(request(admin, friends,
+            Protocol.object().put("comparison", "GT").put("count", 2))));
+        request(a, "FRIEND_REMOVE", userId(b.id()));
+        assertCounts(admin, a.name(), 1, 2, 3);
+        execute("INSERT INTO users(username,full_name,email,password_hash) "
+            + "SELECT 'statpage'||i,'Same name','statpage'||i||'@example.test','fixture' FROM generate_series(1,11) i");
+        execute("INSERT INTO user_roles(user_id,role_id) SELECT user_id,role_id FROM users CROSS JOIN roles "
+            + "WHERE username LIKE 'statpage%' AND role_code='USER'");
+        var filter = Protocol.object().put("keyword", "statpage").put("sortBy", "NAME").put("direction", "DESC");
+        for (String packet : List.of(registrations, friends)) {
+            var first = request(admin, packet, filter);
+            assertTrue(first.path("hasNext").asBoolean());
+            assertEquals(10, names(first).size());
+            var last = request(admin, packet, filter.deepCopy().put("offset", 10));
+            assertEquals(List.of("statpage11"), names(last));
+            assertFalse(last.path("hasNext").asBoolean());
+        }
+    }
+
+    private void setRegistration(User user, String instant) throws Exception {
+        execute("UPDATE users SET created_at='" + instant + "' WHERE user_id=" + user.id());
+    }
+
+    private static List<String> names(JsonNode response) {
+        List<String> users = new ArrayList<>();
+        response.path("items").forEach(row -> users.add(row.path("username").asText()));
+        return users;
+    }
+
+    private static void assertCounts(User admin, String username, long direct, long second, long total) {
+        var result = request(admin, "ADMIN_LIST_FRIEND_COUNTS", Protocol.object().put("keyword", username));
+        assertEquals(List.of(username), names(result));
+        var row = result.at("/items/0");
+        assertEquals(direct, row.path("direct_friends_count").asLong());
+        assertEquals(second, row.path("friends_of_friends_count").asLong());
+        assertEquals(total, row.path("network_size_including_friends_of_friends").asLong());
+    }
+
     private User register(String name) throws Exception {
         var wire = new ChatClient("127.0.0.1", port, TIMEOUT);
         clients.add(wire);

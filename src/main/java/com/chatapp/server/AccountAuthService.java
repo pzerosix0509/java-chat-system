@@ -39,6 +39,7 @@ public final class AccountAuthService {
         adminUsers.register(router);
         AdminSpamReports.register(router, database, adminUsers, sessions);
         GroupAdminDao.register(router, database);
+        StatisticsDao.register(router, database);
         router.registerPublic(DomainRequest.AUTH_REGISTER.name(), withPasswordCapacity((payload, peer) ->
             bindResult(sessions, peer, register(payload))));
         router.registerPublic(DomainRequest.AUTH_LOGIN.name(), withPasswordCapacity((payload, peer) ->
