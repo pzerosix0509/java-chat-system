@@ -13,17 +13,21 @@ import com.chatapp.user.component.MessageCell;
 import com.chatapp.user.model.ChatMessageView;
 import com.chatapp.user.navigation.UserNavigator;
 import com.chatapp.user.navigation.UserRoute;
+import com.chatapp.user.service.ChatService;
 import com.chatapp.user.session.UserSession;
 
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
 import javafx.application.Platform;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
 
 /** Direct-message screen backed by the CHAT-01 conversation presenter. */
 public class ChatController implements AutoCloseable {
@@ -39,13 +43,12 @@ public class ChatController implements AutoCloseable {
     @FXML
     private Label peerName;
     @FXML
-    private Button viewProfileButton;
-    @FXML
     private Node groupConversationRow;
 
-    @FXML private ListView<com.chatapp.user.service.ChatService.Conversation> conversationList;
+    @FXML private ListView<ChatService.Conversation> conversationList;
     private final java.util.List<AutoCloseable> subscriptions = new java.util.ArrayList<>();
     private boolean closed;
+    private Stage profilePopup;
     @FXML private TextField searchInput;
     @FXML private javafx.scene.control.CheckBox searchAll;
     @FXML private ListView<ChatMessageView> searchResults;
@@ -135,8 +138,8 @@ public class ChatController implements AutoCloseable {
         loadConversations(null, new java.util.ArrayList<>(), version);
     }
 
-    private void loadConversations(Long after, java.util.List<com.chatapp.user.service.ChatService.Conversation> rows, long version) {
-        var service = new com.chatapp.user.service.ChatService(UserSession.instance().transport());
+    private void loadConversations(Long after, java.util.List<ChatService.Conversation> rows, long version) {
+        var service = new ChatService(UserSession.instance().transport());
         service.list(after).whenComplete((page, error) -> Platform.runLater(() -> {
             if (closed || version != listVersion) return;
             if (error != null) { conversationStatus.setText(com.chatapp.user.auth.AuthFailure.message(error)); return; }
@@ -264,6 +267,9 @@ public class ChatController implements AutoCloseable {
     public void close() {
         if (closed) return;
         closed = true;
+        if (profilePopup != null) {
+            profilePopup.close();
+        }
         for (var subscription : subscriptions) { try { subscription.close(); } catch (Exception ignored) { } }
         subscriptions.clear();
         if (sessionListener != null) {
@@ -330,7 +336,44 @@ public class ChatController implements AutoCloseable {
 
     @FXML
     private void openProfile() {
-        navigate(UserRoute.PROFILE, viewProfileButton);
+        if (closed || profilePopup != null || messageList.getScene() == null
+                || messageList.getScene().getWindow() == null) {
+            return;
+        }
+
+        long conversationId = presenter.conversationId();
+        if (conversationId <= 0) {
+            conversationStatus.setText("Hãy chọn một hội thoại để xem hồ sơ.");
+            return;
+        }
+
+        var peer = conversationList.getItems().stream()
+                .filter(row -> row.conversationId() == conversationId && row.peerId() > 0)
+                .findFirst();
+        if (peer.isEmpty()) {
+            conversationStatus.setText("Không tìm thấy người bên kia hội thoại. Hãy làm mới danh sách hội thoại.");
+            return;
+        }
+
+        try {
+            var loader = UserNavigator.createLoader(UserRoute.PROFILE.getFxmlPath());
+            var scene = new Scene(loader.load(), 460, 460);
+            scene.getStylesheets().setAll(messageList.getScene().getStylesheets());
+
+            Stage popup = new Stage();
+            popup.initOwner(messageList.getScene().getWindow());
+            popup.initModality(Modality.WINDOW_MODAL);
+            popup.setTitle("Hồ sơ @" + peer.get().username());
+            popup.setScene(scene);
+            popup.setOnHidden(event -> profilePopup = null);
+
+            ProfileController controller = loader.getController();
+            controller.onShowFriend(peer.get().peerId());
+            profilePopup = popup;
+            popup.show();
+        } catch (IOException exception) {
+            conversationStatus.setText("Không mở được hồ sơ: " + exception.getMessage());
+        }
     }
 
     private void navigate(UserRoute route, Node source) {
@@ -340,7 +383,7 @@ public class ChatController implements AutoCloseable {
         }
         try {
             var window = source.getScene().getWindow();
-            if (window instanceof javafx.stage.Stage stage) {
+            if (window instanceof Stage stage) {
                 UserNavigator.show(stage, route);
             }
         } catch (IOException exception) {

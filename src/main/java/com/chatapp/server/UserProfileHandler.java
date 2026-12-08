@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.chatapp.common.dto.ProfileUpdate;
 import com.chatapp.user.auth.AuthValidation;
+import com.chatapp.server.FriendshipService;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -20,10 +21,12 @@ final class UserProfileHandler {
     private static final Logger LOG = LoggerFactory.getLogger(UserProfileHandler.class);
     private final AccountAuthService accountAuth;
     private final DbUtil database;
+    private final FriendshipService friendships;
 
-    UserProfileHandler(AccountAuthService accountAuth, DbUtil database) {
+    UserProfileHandler(AccountAuthService accountAuth, DbUtil database, FriendshipService friendships) {
         this.accountAuth = accountAuth;
         this.database = database;
+        this.friendships = friendships;
     }
 
     private long requireProfileUserId(MessageRouter router, MessageRouter.Events peer) throws Protocol.Failure {
@@ -38,6 +41,53 @@ final class UserProfileHandler {
                 (payload, peer) -> readProfile(requireProfileUserId(router, peer)));
         router.register(DomainRequest.AUTH_PROFILE_UPDATE.name(),
                 (payload, peer) -> updateProfile(requireProfileUserId(router, peer), payload));
+        router.register(DomainRequest.FRIEND_PROFILE_GET.name(),
+                (payload, peer) -> readFriendProfile(requireProfileUserId(router, peer), payload));
+    }
+
+    private static ObjectNode toFriendProfileJson (UserProfile profile) {
+        return toProfileJson(profile);
+    }
+
+    private static long readFriendProfilePayload(ObjectNode payload) throws Protocol.Failure {
+        JsonNode node = payload.path("friendId");
+
+        if (!node.isIntegralNumber() || !node.canConvertToLong() || node.longValue() <= 0){
+            throw new Protocol.Failure(
+                    "VALIDATION",
+                    "Id người dùng không hợp lệ"
+            );
+        }
+
+        return node.longValue();
+    }
+
+    private ObjectNode readFriendProfile(long actorId, ObjectNode payload) throws Protocol.Failure {
+        long friendId = readFriendProfilePayload(payload);
+        try {
+            return database.inTransaction(connection -> {
+                friendships.requireFriendshipLocked(
+                        connection, actorId, friendId
+                );
+
+                UserProfile friendProfile = AccountRepository
+                        .findProfileByUserId(connection, friendId)
+                        .orElseThrow(() -> new SQLException(
+                                "Không tìm thấy profile."
+                        ));
+                return toFriendProfileJson(friendProfile);
+            });
+        } catch (FriendshipService.Rejected e){
+            throw new Protocol.Failure(
+                    e.code,
+                    e.getMessage()
+            );
+        } catch (SQLException e) {
+            throw new Protocol.Failure(
+                    "DATABASE",
+                    "Không thể đọc hồ sơ."
+            );
+        }
     }
 
     private ObjectNode readProfile(long userId) throws Protocol.Failure {

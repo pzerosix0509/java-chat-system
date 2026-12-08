@@ -4,7 +4,7 @@ import java.util.List;
 
 /** Reserved v1 request types and wire payloads. Services register handlers separately. */
 public enum DomainRequest {
-    AUTH_LOGIN(Login.class), AUTH_REGISTER(Register.class), AUTH_LOGOUT(Logout.class), AUTH_PROFILE_GET(ProfileGet.class), AUTH_PROFILE_UPDATE(ProfileUpdateRequest.class),
+    AUTH_LOGIN(Login.class), AUTH_REGISTER(Register.class), AUTH_LOGOUT(Logout.class), AUTH_PROFILE_GET(ProfileGet.class), AUTH_PROFILE_UPDATE(ProfileUpdateRequest.class), FRIEND_PROFILE_GET(ProfileFriendGet.class),
     USER_GET(UserId.class), USER_SEARCH(SearchUsers.class), FRIEND_REQUEST(UserId.class),
     FRIEND_REQUESTS_LIST(ProfileGet.class), FRIEND_ACCEPT(FriendRequestId.class),
     FRIEND_REJECT(FriendRequestId.class), FRIEND_REMOVE(UserId.class),
@@ -63,6 +63,7 @@ public enum DomainRequest {
         public static final int MAX_REQUEST_IDS = 6;
     }
     public record ProfileGet() {}
+    public record ProfileFriendGet(long friendId) {}
     public record ProfileUpdateRequest(String fullName, String address, String birthDate, String gender, String email) {}
     public record UserId(long userId) {}
     public record FriendRequestId(long requestId) {}

@@ -34,6 +34,7 @@ class AccountAuthIT {
     private CompletableFuture<Void> serving;
     private ChatClientAuthGateway client;
     private AccountAuthService auth;
+    private FriendshipService friendships;
     private ServerSessionManager sessions;
     private PasswordResetHandler resets;
     private final java.util.concurrent.BlockingQueue<String> resetMail = new java.util.concurrent.LinkedBlockingQueue<>();
@@ -65,7 +66,8 @@ class AccountAuthIT {
             public java.time.Instant instant() { return java.time.Instant.ofEpochSecond(seconds.get()); }
         };
         sessions = auth.registerHandlers(router, Duration.ofSeconds(120), clock);
-        new UserProfileHandler(auth, db).registerHandlers(router);
+        friendships = new FriendshipService(db);
+        new UserProfileHandler(auth, db, friendships).registerHandlers(router);
         resets = new PasswordResetHandler(db, new PasswordHasher("argon2id"), (recipient, subject, body) -> {
             if (subject.contains("Mật khẩu mới")) {
                 if (rejectPasswordMail) return com.chatapp.server.mail.MailGateway.Result.REJECTED;
@@ -212,7 +214,7 @@ class AccountAuthIT {
         var restartedRouter = new MessageRouter();
         var restartedAuth = new AccountAuthService(db, new PasswordHasher("argon2id"));
         restartedAuth.registerHandlers(restartedRouter);
-        new UserProfileHandler(restartedAuth, db).registerHandlers(restartedRouter);
+        new UserProfileHandler(restartedAuth, db, friendships).registerHandlers(restartedRouter);
         var listener = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
         server = new ChatServer(listener, restartedRouter);
         serving = CompletableFuture.runAsync(() -> {

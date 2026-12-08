@@ -40,7 +40,7 @@
                 <Label fx:id="conversationStatus" styleClass="chat-header-status" text="Chưa mở hội thoại." />
             </VBox>
             <Region HBox.hgrow="ALWAYS" />
-            <Button fx:id="viewProfileButton" focusTraversable="false" onAction="#openProfile" prefHeight="26" prefWidth="26" styleClass="chat-icon-button">
+            <Button fx:id="viewProfileButton" accessibleText="Xem hồ sơ" focusTraversable="false" onAction="#openProfile" prefHeight="26" prefWidth="26" styleClass="chat-icon-button">
                 <graphic><FontIcon iconLiteral="fas-info-circle" iconSize="16" /></graphic>
             </Button>
             <Button text="Tìm tin nhắn" onAction="#searchMessages" />
@@ -73,7 +73,7 @@
         <Label styleClass="side-section-title" text="Utilities &amp; interaction" />
         <VBox spacing="4" styleClass="side-actions">
             <padding><Insets left="20" top="8" /></padding>
-            <Button onAction="#openProfile" styleClass="side-action" text="View their profile" />
+            <Button onAction="#openProfile" styleClass="side-action" text="Xem hồ sơ" />
             <Button onAction="#openGroupChat" styleClass="side-action" text="Nhóm chat" />
         </VBox>
     </VBox>

@@ -15,7 +15,7 @@
 
 <VBox alignment="TOP_LEFT" maxHeight="Infinity" maxWidth="Infinity" prefHeight="1024" prefWidth="1440" styleClass="profile-root" xmlns:fx="http://javafx.com/fxml/1" xmlns="http://javafx.com/javafx/26" fx:controller="com.chatapp.user.controller.ProfileController">
 
-    <HBox alignment="CENTER_LEFT" fillHeight="false" prefHeight="52">
+    <HBox fx:id="profileNavigation" alignment="CENTER_LEFT" fillHeight="false" prefHeight="52">
         <padding><Insets left="20" right="20" top="10" /></padding>
         <Button fx:id="backButton" focusTraversable="false" onAction="#handleBack" prefHeight="32" prefWidth="32" styleClass="chat-icon-button">
             <graphic><FontIcon iconLiteral="fas-arrow-left" iconSize="16" /></graphic>
@@ -32,11 +32,11 @@
         <VBox alignment="CENTER" fillWidth="false" spacing="2">
             <VBox.margin><Insets top="16" /></VBox.margin>
 
-            <Label fx:id="displayNameLabel" styleClass="profile-name" textAlignment="CENTER" />
+            <Label fx:id="displayNameLabel" styleClass="profile-name" textAlignment="CENTER" wrapText="true" />
             <Label fx:id="handleLabel" styleClass="profile-handle" textAlignment="CENTER" />
          <VBox alignment="CENTER" fillWidth="false" spacing="2">
             <children>
-               <HBox alignment="TOP_RIGHT" fillHeight="false" prefHeight="26.0" prefWidth="239.0">
+               <HBox fx:id="profileEditActions" alignment="TOP_RIGHT" fillHeight="false" prefHeight="26.0" prefWidth="239.0">
                   <children>
             
                                  <Button fx:id="editButton" onAction="#handleEdit" focusTraversable="false" prefHeight="24" prefWidth="24" styleClass="profile-edit-button">
@@ -62,7 +62,7 @@
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
                     <Label prefWidth="88" styleClass="profile-label" text="Email:" />
-                    <Label fx:id="emailLabel" styleClass="profile-value" HBox.hgrow="ALWAYS" />
+                    <Label fx:id="emailLabel" styleClass="profile-value" wrapText="true" HBox.hgrow="ALWAYS" />
                 </HBox>
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
@@ -72,7 +72,7 @@
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
                     <Label prefWidth="88" styleClass="profile-label" text="Fullname:" />
-                    <Label fx:id="fullNameLabel" styleClass="profile-value" HBox.hgrow="ALWAYS" />
+                    <Label fx:id="fullNameLabel" styleClass="profile-value" wrapText="true" HBox.hgrow="ALWAYS" />
                 </HBox>
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
@@ -124,11 +124,11 @@
                 </HBox>
             </VBox>
 
-            <Label styleClass="profile-section-title" text="Privacy &amp; Security">
+            <Label fx:id="privacyTitle" styleClass="profile-section-title" text="Privacy &amp; Security">
                 <VBox.margin><Insets top="12" /></VBox.margin>
             </Label>
 
-            <VBox spacing="8" styleClass="profile-card">
+            <VBox fx:id="privacyCard" spacing="8" styleClass="profile-card">
                 <padding><Insets bottom="16" left="16" right="16" top="16" /></padding>
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
                     <Label prefWidth="88" styleClass="profile-label" text="Password:" />
