@@ -46,6 +46,8 @@ public final class ChatService {
         validateMessage(id, text);
         return db.inTransaction(connection -> {
             String type = authorizeConversation(connection, actor, session, conversation);
+            if ("GROUP".equals(type) && GroupKeyService.lock(connection,conversation).encrypted())
+                throw new MessageDao.Rejected("ENCRYPTION_REQUIRED");
             var row = messages.save(connection, conversation, actor, id, text);
             if ("GROUP".equals(type)) {
                 var recipients = messages.activeGroupMembers(connection, conversation).stream()
@@ -54,6 +56,25 @@ public final class ChatService {
             }
             long other = messages.peer(connection, conversation, actor);
             return new Sent(row, List.of(other));
+        });
+    }
+
+    public Sent sendEncrypted(long actor,UUID session,long group,String id,byte[] ciphertext,byte[] nonce,String algorithm,int version) throws SQLException {
+        validateMessage(id,"encrypted");
+        if(ciphertext==null||ciphertext.length<17||ciphertext.length>16016||nonce==null||nonce.length!=12||version<=0
+                || !com.chatapp.common.security.GroupCrypto.ALGORITHM.equals(algorithm))throw new IllegalArgumentException("Invalid encrypted message");
+        return db.inTransaction(c->{
+            if(!"GROUP".equals(authorizeConversation(c,actor,session,group)))throw new MessageDao.Rejected("FORBIDDEN");
+            var state=GroupKeyService.lock(c,group);
+            if(!state.encrypted())throw new MessageDao.Rejected("NOT_ENCRYPTED");
+            if(state.pending())throw new MessageDao.Rejected("ROTATION_PENDING");
+            if(state.version()!=version)throw new MessageDao.Rejected("STALE_VERSION");
+            long prefix=Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(nonce).getInt());
+            try(var q=c.prepareStatement("SELECT 1 FROM group_nonce_prefixes WHERE conversation_id=? AND key_version=? AND prefix=? AND user_id=?")){
+                q.setLong(1,group);q.setInt(2,version);q.setLong(3,prefix);q.setLong(4,actor);try(var r=q.executeQuery()){if(!r.next())throw new MessageDao.Rejected("INVALID_NONCE");}
+            }
+            var row=messages.saveEncrypted(c,group,actor,id,ciphertext,nonce,version);
+            return new Sent(row,messages.activeGroupMembers(c,group).stream().filter(user->user!=actor).toList());
         });
     }
 
@@ -116,6 +137,7 @@ public final class ChatService {
     private String authorizeConversation(java.sql.Connection connection, long actor, UUID session, long conversation) throws SQLException {
         String type = messages.conversationType(connection, conversation);
         if ("GROUP".equals(type)) {
+            GroupKeyService.lock(connection,conversation);
             messages.authorizeGroup(connection, actor, session, conversation);
             messages.groupMembership(connection, conversation, actor);
             return type;

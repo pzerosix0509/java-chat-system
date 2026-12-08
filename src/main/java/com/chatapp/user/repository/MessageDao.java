@@ -13,7 +13,11 @@ import java.util.UUID;
 /** Server-owned JDBC operations; callers must hold one transaction through authorization and commit. */
 public final class MessageDao {
     public record Row(long messageId, long conversationId, long senderId,
-                      String clientMessageId, String text, Instant createdAt) { }
+                      String clientMessageId, String text, Instant createdAt, byte[] ciphertext, byte[] nonce, String algorithm, int keyVersion) {
+        public Row(long messageId,long conversationId,long senderId,String clientMessageId,String text,Instant createdAt) {
+            this(messageId,conversationId,senderId,clientMessageId,text,createdAt,null,null,null,0);
+        }
+    }
 
     public static final class Rejected extends SQLException {
         public final String code;
@@ -223,7 +227,8 @@ public final class MessageDao {
 
     private Row read(ResultSet rows) throws SQLException {
         return new Row(rows.getLong("message_id"), rows.getLong("conversation_id"), rows.getLong("sender_id"),
-                rows.getString("client_message_id"), rows.getString("body_text"), rows.getTimestamp("created_at").toInstant());
+                rows.getString("client_message_id"), rows.getString("body_text"), rows.getTimestamp("created_at").toInstant(),
+                rows.getBytes("ciphertext"),rows.getBytes("nonce"),rows.getString("encryption_algorithm"),rows.getInt("key_version"));
     }
 
     public Row save(Connection db, long conversation, long actor, String clientId, String text) throws SQLException {
@@ -258,6 +263,22 @@ public final class MessageDao {
         }
     }
 
+    public Row saveEncrypted(Connection db,long group,long actor,String clientId,byte[] ciphertext,byte[] nonce,int version) throws SQLException {
+        try(var q=db.prepareStatement("SELECT * FROM messages WHERE sender_id=? AND client_message_id=?")){
+            q.setLong(1,actor);q.setString(2,clientId);try(var r=q.executeQuery()){if(r.next()){
+                Row old=read(r);if(old.conversationId()!=group||old.keyVersion()!=version||!java.util.Arrays.equals(old.ciphertext(),ciphertext)||!java.util.Arrays.equals(old.nonce(),nonce))throw new Rejected("IDEMPOTENCY_CONFLICT");return old;
+            }}
+        }
+        try(var q=db.prepareStatement("""
+            INSERT INTO messages(conversation_id,sender_id,client_message_id,ciphertext,nonce,encryption_algorithm,key_version,created_at)
+            VALUES (?,?,?,?,?,'AES-256-GCM-V1',?,GREATEST(clock_timestamp(),(SELECT max(created_at) FROM messages WHERE conversation_id=?))) RETURNING *
+            """)){
+            q.setLong(1,group);q.setLong(2,actor);q.setString(3,clientId);q.setBytes(4,ciphertext);q.setBytes(5,nonce);q.setInt(6,version);q.setLong(7,group);
+            try(var r=q.executeQuery()){r.next();return read(r);}
+            catch(SQLException e){if("23505".equals(e.getSQLState()))throw new Rejected("NONCE_REUSED");throw e;}
+        }
+    }
+
     public List<Row> history(Connection db, long actor, long conversation, Long cursor, int limit, boolean forward) throws SQLException {
         String comparison = forward ? ">" : "<";
         String order = forward ? "ASC" : "DESC";
@@ -278,6 +299,7 @@ public final class MessageDao {
             query.setLong(position++, conversation);
             query.setLong(position++, actor);
             query.setLong(position++, actor);
+            query.setLong(position++, actor);
             if (cursor != null) query.setLong(position++, cursor);
             query.setInt(position, limit);
             var result = new ArrayList<Row>();
@@ -292,6 +314,8 @@ public final class MessageDao {
     private static String visibility() {
         return """
             AND m.deleted_at IS NULL
+            AND (m.key_version IS NULL OR EXISTS (SELECT 1 FROM conversation_key_envelopes e
+                WHERE e.conversation_id=m.conversation_id AND e.key_version=m.key_version AND e.user_id=?))
             AND NOT EXISTS (SELECT 1 FROM message_hidden_for h WHERE h.message_id=m.message_id AND h.user_id=?)
             AND NOT EXISTS (SELECT 1 FROM conversation_clear_markers c
                 WHERE c.conversation_id=m.conversation_id AND c.user_id=? AND m.created_at<=c.cleared_at)
@@ -334,8 +358,8 @@ public final class MessageDao {
         try (var q = db.prepareStatement(sql)) {
             q.setLong(1,actor); q.setLong(2,actor); q.setLong(3,actor); q.setLong(4,0);
             q.setObject(5,session); q.setInt(6,Integer.MAX_VALUE);
-            q.setLong(7,actor); q.setLong(8,actor); q.setString(9,term);
-            int i=10;
+            q.setLong(7,actor); q.setLong(8,actor); q.setLong(9,actor); q.setString(10,term);
+            int i=11;
             if (conversation != null) q.setLong(i++,conversation);
             if (before != null) q.setLong(i++,before);
             q.setInt(i,limit);

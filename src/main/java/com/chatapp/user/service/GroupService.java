@@ -68,7 +68,11 @@ public final class GroupService {
     }
 
     public CompletableFuture<Long> createGroup(String name, List<String> usernames) {
-        ObjectNode payload = Protocol.object().put("groupName", name == null ? "" : name);
+        return createGroup(name,usernames,false);
+    }
+
+    public CompletableFuture<Long> createGroup(String name,List<String> usernames,boolean encrypted) {
+        ObjectNode payload = Protocol.object().put("groupName", name == null ? "" : name).put("encrypted",encrypted);
         var members = payload.putArray("memberUsernames");
         if (usernames != null) usernames.forEach(members::add);
         return request("GROUP_CREATE", payload).thenApply(response -> positive(response.at("/result/conversationId"), "conversationId"));

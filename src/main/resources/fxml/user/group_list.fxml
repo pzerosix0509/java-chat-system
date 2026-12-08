@@ -16,7 +16,7 @@
     <HBox spacing="10">
         <TextField fx:id="filterField" promptText="Lọc theo tên nhóm" HBox.hgrow="ALWAYS"/>
         <Button fx:id="refreshButton" text="Làm mới" onAction="#handleRefresh"/>
-        <Button fx:id="createButton" text="Tạo nhóm" onAction="#handleCreate"/>
+        <Button text="Mở / tạo khóa" onAction="#handleKeys"/><Button text="Sao lưu khóa" onAction="#handleBackup"/><Button fx:id="createButton" text="Tạo nhóm" onAction="#handleCreate"/>
     </HBox>
     <Label fx:id="statusLabel" wrapText="true"/>
     <TableView fx:id="groupsTable" VBox.vgrow="ALWAYS">

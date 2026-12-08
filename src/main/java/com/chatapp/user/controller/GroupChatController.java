@@ -39,7 +39,7 @@ public final class GroupChatController implements AutoCloseable {
     private final ObservableList<String> rows = FXCollections.observableArrayList();
     private final List<ChatMessageView> messages = new ArrayList<>();
     private final Map<Long, String> names = new HashMap<>();
-    private final ChatGateway gateway = new ChatClientChatGateway();
+    private ChatGateway gateway = new ChatClientChatGateway();
     private GroupService groups;
     private GroupService.Group group;
     private AutoCloseable subscription;
@@ -66,8 +66,15 @@ public final class GroupChatController implements AutoCloseable {
         groups = new GroupService(transport);
         if (group == null) { statusLabel.setText("Chưa chọn nhóm."); return; }
         groupNameLabel.setText(group.groupName());
-        subscribe();
-        refresh();
+        if(group.encrypted()) {
+            statusLabel.setText("Đang mở khóa nhóm…");
+            com.chatapp.user.chat.CryptoUi.unlock().whenCompleteAsync((crypto,failure)-> {
+                if(closed)return;
+                if(failure!=null){statusLabel.setText(com.chatapp.user.chat.CryptoUi.message(failure));return;}
+                gateway.close();gateway=new ChatClientChatGateway(true,crypto);
+                hintLabel.setText("Mã hóa đầu cuối • AES-256-GCM");subscribe();refresh();
+            },Platform::runLater);
+        } else {subscribe();refresh();}
     }
 
     @FXML
@@ -128,7 +135,12 @@ public final class GroupChatController implements AutoCloseable {
             }
             boolean resumed = !member;
             member = true;
-            setComposerEnabled(true);
+            setComposerEnabled(!group.encrypted());
+            if(group.encrypted() && session.crypto()!=null)session.crypto().prepare(group.conversationId()).whenCompleteAsync((keyVersion,keyError)-> {
+                if(closed || version!=membershipVersion || !member)return;
+                setComposerEnabled(keyError==null);
+                if(keyError!=null)statusLabel.setText(com.chatapp.user.chat.CryptoUi.message(keyError));
+            },Platform::runLater);
             names.clear();
             for (var member : result) names.put(member.userId(), member.username());
             membersLabel.setText("Thành viên (" + result.size() + "): " + String.join(", ", result.stream().map(m -> "@" + m.username() + (m.online() ? " (online)" : "")).toList()));

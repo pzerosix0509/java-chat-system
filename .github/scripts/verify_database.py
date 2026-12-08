@@ -78,12 +78,14 @@ def legacy_rows(database):
                          ('user_sessions', ['login_role']),
                          ('messages', ['client_message_id']),
                          ('direct_conversations', ['conversation_type']),
-                         ('chat_groups', ['conversation_type'])]:
+                         ('chat_groups', ['conversation_type', 'rotation_pending', 'membership_revision'])]:
         values = json.loads(rows[table])
         for row in values:
             for name in added:
                 row.pop(name, None)
         rows[table] = json.dumps(sorted(values, key=lambda row: json.dumps(row, sort_keys=True)), sort_keys=True)
+    for added in ['group_nonce_prefixes', 'identity_backups', 'group_key_staging']:
+        rows.pop(added, None)
     return rows
 
 
@@ -144,8 +146,8 @@ try:
         shutil.copytree(ROOT / 'script', bundle)
         record('TC-DATA-002 clean standalone submission import from unrelated cwd',
                lambda: psql(fresh, file=bundle / 'install.sql', cwd=Path(temp)))
-    record('TC-DATA-003 nineteen application tables', lambda: assert_equal(
-        psql(fresh, sql="SELECT count(*) FROM pg_tables WHERE schemaname='public'"), '19'))
+    record('TC-DATA-003 twenty-two application tables', lambda: assert_equal(
+        psql(fresh, sql="SELECT count(*) FROM pg_tables WHERE schemaname='public'"), '22'))
     record('TC-DATA-004 utility/report queries execute',
            lambda: psql(fresh, file=ROOT / 'script/06_utility_queries.sql'))
     before = fingerprint(fresh)
@@ -278,7 +280,7 @@ try:
           (SELECT count(*) FROM pg_indexes WHERE schemaname='public') || ',' ||
           (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
               WHERE c.relnamespace='public'::regnamespace AND NOT t.tgisinternal)
-    """), '33,29,61,4'))
+    """), '39,35,65,4'))
     for table in ['conversations', 'chat_groups']:
         record('TC-DATA-020 updated_at trigger ' + table, lambda t=table: assert_equal(psql(fresh, sql=f"""
             BEGIN;

@@ -17,6 +17,9 @@ public final class UserSession {
     private volatile AuthResult current;
     private volatile HeartbeatTask transport;
     private String loginNotice;
+    private volatile com.chatapp.user.chat.GroupCryptoClient crypto;
+    public com.chatapp.user.chat.GroupCryptoClient crypto() { return crypto; }
+    public synchronized void crypto(com.chatapp.user.chat.GroupCryptoClient value) { if(crypto!=null)crypto.close();crypto=value; }
 
     public HeartbeatTask transport() { return transport; }
 
@@ -43,6 +46,7 @@ public final class UserSession {
     }
 
     public void clearWithLoginNotice(String notice) {
+        crypto(null);
         attach(null);
         current = null;
         loginNotice = notice;

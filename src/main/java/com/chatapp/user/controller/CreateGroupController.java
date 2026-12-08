@@ -19,6 +19,7 @@ import javafx.scene.control.TextField;
 
 /** Creates a group with the current user as its first administrator. */
 public final class CreateGroupController {
+    @FXML private javafx.scene.control.CheckBox encryptedBox;
     @FXML private TextField groupNameField;
     @FXML private TextField memberUsernameField;
     @FXML private ListView<String> selectedMembersList;
@@ -61,7 +62,10 @@ public final class CreateGroupController {
         if (groups == null) onShow();
         if (groups == null) return;
         setBusy(true); statusLabel.setText("Đang tạo nhóm…");
-        groups.createGroup(name, new ArrayList<>(selectedMembers)).whenCompleteAsync((id, failure) -> {
+        boolean encrypted=encryptedBox.isSelected();
+        var ready=encrypted?com.chatapp.user.chat.CryptoUi.unlock():java.util.concurrent.CompletableFuture.completedFuture(session.crypto());
+        ready.thenCompose(crypto -> groups.createGroup(name, new ArrayList<>(selectedMembers),encrypted)
+            .thenCompose(id -> encrypted?crypto.prepare(id).thenApply(version -> id):java.util.concurrent.CompletableFuture.completedFuture(id))).whenCompleteAsync((id, failure) -> {
             setBusy(false);
             if (failure != null) { statusLabel.setText(AuthFailure.message(unwrap(failure))); return; }
             statusLabel.setText("Đã tạo nhóm #" + id + "."); selectedMembers.clear(); groupNameField.clear();
