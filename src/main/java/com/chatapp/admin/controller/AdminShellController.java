@@ -10,6 +10,7 @@ import javafx.application.Platform;
 import com.chatapp.admin.dto.GroupRow;
 import com.chatapp.admin.service.GroupAdminService;
 import com.chatapp.admin.dto.SpamReportRow;
+import com.chatapp.admin.service.SpamReportService;
 import com.chatapp.admin.dto.UserRow;
 import com.chatapp.admin.navigation.AdminNavigator;
 import com.chatapp.admin.navigation.AdminRoute;
@@ -113,7 +114,8 @@ public class AdminShellController {
     private long selectedGroupId;
     private GroupAdminService.Filters groupFilters = GroupAdminService.Filters.DEFAULT;
 
-    private SpamReportRow selectedSpamReport;
+    private long selectedSpamReportId;
+    private SpamReportService.Filters spamFilters = SpamReportService.Filters.DEFAULT;
 
     private Label toastLabel;
 
@@ -252,13 +254,17 @@ public class AdminShellController {
 
         if (route == AdminRoute.SPAM_REPORTS) {
             SpamReportsController controller = loader.getController();
-            controller.setViewReportHandler(this::showSpamReportDetail);
+            controller.setViewReportHandler(report -> {
+                spamFilters = controller.appliedFilters();
+                showSpamReportDetail(report);
+            });
+            if (authService != null) controller.load(new SpamReportService(authService.transport()), spamFilters);
             return;
         }
 
         if (route == AdminRoute.SPAM_REPORT_DETAIL) {
             SpamReportDetailController controller = loader.getController();
-            controller.setReport(selectedSpamReport);
+            if (authService != null) controller.load(new SpamReportService(authService.transport()), selectedSpamReportId);
             controller.setBackHandler(
                 () -> navigate(AdminRoute.SPAM_REPORTS, spamReportsButton)
             );
@@ -278,7 +284,7 @@ public class AdminShellController {
     }
 
     private void showSpamReportDetail(SpamReportRow report) {
-        selectedSpamReport = report;
+        selectedSpamReportId = report.id();
         navigate(AdminRoute.SPAM_REPORT_DETAIL, spamReportsButton);
     }
 

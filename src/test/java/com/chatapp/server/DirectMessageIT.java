@@ -51,6 +51,7 @@ class DirectMessageIT {
         var sessions = auth.registerHandlers(router,Duration.ofMinutes(5),Clock.systemUTC());
         new DirectMessageHandler(chat,sessions).registerHandlers(router);
         new BlockHandler(auth,new BlockService(db),sessions).registerHandlers(router);
+        new SpamReportHandler(auth,new SpamReportService(db)).registerHandlers(router);
         var listener = new ServerSocket(0,16,InetAddress.getLoopbackAddress());
         port = listener.getLocalPort();
         server = new ChatServer(listener,router);
@@ -109,6 +110,112 @@ class DirectMessageIT {
     private void execute(String sql) throws Exception { try(var q=fixture.createStatement()){q.execute(sql);} }
     private long count(String sql) throws Exception {
         try(var q=fixture.createStatement();var rows=q.executeQuery(sql)){assertTrue(rows.next());return rows.getLong(1);}
+    }
+
+    @Test void adminReviewsRealSpamReportsAndRevokesTargetSession() throws Exception {
+        execute(Files.readString(Path.of("database/sql/schema/50_reports_and_llm.sql")));
+        var a = register("alice");
+        var b = register("bravo");
+        var c = register("charlie");
+        var admin = loginAdmin("reviewer");
+        var admin2 = loginAdmin("secondreviewer");
+        long chatId = open(a, b);
+        long messageId = send(b, chatId, "spam-evidence", "evidence text").path("messageId").asLong();
+        assertTrue(messageId > 0);
+        long id = request(a.wire(), "REPORT_CREATE", Protocol.object()
+            .put("reportedUserId", b.id()).put("messageId", messageId)
+            .put("reason", "SPAM").put("details", "Repeated unsolicited messages")).path("reportId").asLong();
+        long dismissId = request(b.wire(), "REPORT_CREATE", Protocol.object()
+            .put("reportedUsername", "alice")).path("reportId").asLong();
+        long deletedMessage = send(b, chatId, "deleted-spam-evidence", "Deleted message").path("messageId").asLong();
+        execute("UPDATE messages SET deleted_at=clock_timestamp() WHERE message_id=" + deletedMessage);
+        assertEquals("VALIDATION", failure(() -> request(a.wire(), "REPORT_CREATE", Protocol.object()
+            .put("reportedUserId", b.id()).put("messageId", deletedMessage))));
+
+        var anonymous = wire();
+        assertEquals("INVALID_SESSION", failure(() -> request(anonymous, "ADMIN_LIST_SPAM_REPORTS", Protocol.object())));
+        assertEquals("FORBIDDEN", failure(() -> request(a.wire(), "ADMIN_GET_SPAM_REPORT",
+            Protocol.object().put("reportId", id))));
+        var lock = Protocol.object().put("reportId", id).put("decision", "LOCK")
+            .put("duration", "24_HOURS").put("reason", "Verified spam");
+        assertEquals("FORBIDDEN", failure(() -> request(a.wire(), "ADMIN_REVIEW_SPAM_REPORT", lock)));
+        assertEquals("VALIDATION", failure(() -> request(admin, "ADMIN_REVIEW_SPAM_REPORT", lock.deepCopy()
+            .put("reviewedBy", a.id()).put("reportedUserId", c.id()))));
+        assertEquals("VALIDATION", failure(() -> request(admin, "ADMIN_LIST_SPAM_REPORTS",
+            Protocol.object().put("from","2020-01-02T00:00:00Z").put("to","2020-01-01T00:00:00Z"))));
+        assertEquals("NOT_FOUND", failure(() -> request(admin, "ADMIN_GET_SPAM_REPORT",
+            Protocol.object().put("reportId", Long.MAX_VALUE))));
+        assertEquals(2, count("SELECT count(*) FROM spam_reports WHERE reviewed_by IS NULL"));
+
+        execute("UPDATE spam_reports SET created_at=CASE WHEN report_id=" + id
+            + " THEN '2020-01-01T00:00:00Z'::timestamptz ELSE '2020-01-02T00:00:00Z'::timestamptz END");
+        assertEquals(id, request(admin, "ADMIN_LIST_SPAM_REPORTS", Protocol.object()
+            .put("from","2020-01-01T00:00:00Z").put("to","2020-01-02T00:00:00Z")
+            .put("keyword"," BRAVO ").put("status","OPEN")).at("/items/0/report_id").asLong());
+        assertEquals(id, request(admin, "ADMIN_LIST_SPAM_REPORTS", Protocol.object()
+            .put("sort","OLDEST")).at("/items/0/report_id").asLong());
+        for (String order : List.of("NEWEST", "USERNAME")) {
+            assertEquals(dismissId, request(admin, "ADMIN_LIST_SPAM_REPORTS", Protocol.object()
+                .put("sort", order)).at("/items/0/report_id").asLong());
+        }
+        assertTrue(request(admin, "ADMIN_LIST_SPAM_REPORTS", Protocol.object().put("keyword", "unmatched"))
+            .path("items").isEmpty());
+
+        var detail = request(admin, "ADMIN_GET_SPAM_REPORT", Protocol.object().put("reportId", id));
+        assertEquals(messageId, detail.path("message_id").asLong());
+        assertEquals("DIRECT", detail.path("conversation_type").asText());
+        assertEquals("Repeated unsolicited messages", detail.path("details").asText());
+        assertFalse(detail.has("body_text"));
+        assertFalse(detail.has("ciphertext"));
+
+        var dismiss = Protocol.object().put("reportId", dismissId).put("decision", "DISMISS");
+        var left = CompletableFuture.supplyAsync(() -> reviewOutcome(admin, dismiss));
+        var right = CompletableFuture.supplyAsync(() -> reviewOutcome(admin2, dismiss));
+        assertEquals(Set.of("DISMISSED", "CONFLICT"), Set.of(left.join(), right.join()));
+        assertTrue(send(a, chatId, "still-active", "still active").path("messageId").asLong() > 0);
+
+        // Force the audit write to fail after the shared account lock runs.
+        execute("ALTER TABLE spam_reports ADD CONSTRAINT test_reject_action CHECK(status <> 'ACTIONED')");
+        assertEquals("DATABASE_ERROR", failure(() -> request(admin, "ADMIN_REVIEW_SPAM_REPORT", lock)));
+        assertEquals(1, count("SELECT count(*) FROM spam_reports WHERE report_id=" + id + " AND status='OPEN' AND reviewed_by IS NULL"));
+        assertEquals(1, count("SELECT count(*) FROM users WHERE user_id=" + b.id() + " AND status='ACTIVE'"));
+        assertTrue(send(b, chatId, "rollback-kept-session", "still active").path("messageId").asLong() > 0);
+        execute("ALTER TABLE spam_reports DROP CONSTRAINT test_reject_action");
+        var revoked = new CompletableFuture<Void>();
+        b.wire().onEvent(packet -> {
+            if ("SESSION_REVOKED".equals(packet.path("event").asText())) revoked.complete(null);
+        });
+        var result = request(admin, "ADMIN_REVIEW_SPAM_REPORT", lock);
+        assertEquals("ACTIONED", result.path("status").asText());
+        assertEquals("reviewer", result.path("reviewer_username").asText());
+        assertFalse(result.path("reviewed_at").isNull());
+        assertEquals("LOCKED", result.path("accused_status").asText());
+        assertNotNull(result.path("locked_until").textValue());
+        assertEquals(messageId, result.path("message_id").asLong());
+        revoked.get(5, TimeUnit.SECONDS);
+        assertThrows(CompletionException.class, () -> send(b, chatId, "revoked-spam", "blocked"));
+        var newLogin = wire();
+        assertEquals("ACCOUNT_LOCKED", failure(() -> request(newLogin, "AUTH_LOGIN",
+            Protocol.object().put("identifier","bravo").put("password","ChatTest@2026").put("role","USER"))));
+        assertEquals(1, count("SELECT count(*) FROM messages WHERE message_id=" + messageId));
+        assertEquals(0, count("SELECT count(*) FROM users WHERE user_id=" + c.id() + " AND status='LOCKED'"));
+    }
+
+    private ChatClient loginAdmin(String username) throws Exception {
+        var account = register(username);
+        execute("UPDATE user_roles SET role_id=(SELECT role_id FROM roles WHERE role_code='ADMIN') WHERE user_id=" + account.id());
+        var admin = wire();
+        request(admin, "AUTH_LOGIN", Protocol.object().put("identifier", username)
+            .put("password", "ChatTest@2026").put("role", "ADMIN"));
+        return admin;
+    }
+
+    private String reviewOutcome(ChatClient admin, ObjectNode decision) {
+        try {
+            return request(admin, "ADMIN_REVIEW_SPAM_REPORT", decision.deepCopy()).path("status").asText();
+        } catch (CompletionException error) {
+            return assertInstanceOf(Protocol.Failure.class, error.getCause()).code();
+        }
     }
 
     @Test void onlineAckIsCommittedSenderCannotBeForgedAndRetryIsUnique() throws Exception {

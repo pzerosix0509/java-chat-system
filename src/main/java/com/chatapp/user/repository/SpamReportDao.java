@@ -76,7 +76,7 @@ public final class SpamReportDao {
                   JOIN conversation_members mt ON mt.conversation_id = m.conversation_id AND mt.user_id = ?
                  WHERE m.message_id = ?
                    AND m.sender_id = ?
-                   AND m.is_deleted = FALSE
+                   AND m.deleted_at IS NULL
                  LIMIT 1
                 """)) {
             statement.setLong(1, reporterId);

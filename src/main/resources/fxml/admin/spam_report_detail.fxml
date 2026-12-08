@@ -6,7 +6,6 @@
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.TextArea?>
 <?import javafx.scene.layout.ColumnConstraints?>
-<?import javafx.scene.layout.FlowPane?>
 <?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
@@ -19,14 +18,17 @@
             hbarPolicy="NEVER"
             styleClass="detail-scroll">
     <content>
-            <VBox spacing="10" styleClass="admin-page,spam-detail-page">
-            <Button text="Danh sách báo cáo"
-                    onAction="#goBack"
-                    styleClass="button-outline,detail-back-button">
-                <graphic>
-                    <FontIcon iconLiteral="fas-arrow-left" iconSize="13" />
-                </graphic>
-            </Button>
+        <VBox spacing="10" styleClass="admin-page,spam-detail-page">
+            <HBox spacing="10">
+                <Button text="Danh sách báo cáo"
+                        onAction="#goBack"
+                        styleClass="button-outline,detail-back-button">
+                    <graphic>
+                        <FontIcon iconLiteral="fas-arrow-left" iconSize="13" />
+                    </graphic>
+                </Button>
+                <Button fx:id="refreshButton" text="Làm mới" onAction="#refreshReport" styleClass="button-outline" />
+            </HBox>
 
             <VBox spacing="16" styleClass="spam-report-header">
                 <VBox spacing="6">
@@ -60,6 +62,7 @@
                             <VBox spacing="3">
                                 <Label fx:id="accusedNameLabel" styleClass="table-user-name" />
                                 <Label fx:id="accusedUsernameLabel" styleClass="table-user-username" />
+                                <Label fx:id="accusedStatusLabel" wrapText="true" />
                             </VBox>
                         </HBox>
                     </VBox>
@@ -89,6 +92,7 @@
                             <Label fx:id="reportContentLabel"
                                    wrapText="true"
                                    styleClass="spam-report-message" />
+                            <Label fx:id="messageReferenceLabel" wrapText="true" />
                             <HBox alignment="CENTER_LEFT" spacing="16" styleClass="spam-context-meta">
                                 <HBox alignment="CENTER_LEFT" spacing="5">
                                     <FontIcon iconLiteral="fas-clock" iconSize="12" />
@@ -102,20 +106,6 @@
                         </VBox>
                     </VBox>
 
-                    <VBox styleClass="card">
-                        <HBox spacing="9" styleClass="card-head">
-                            <FontIcon iconLiteral="fas-file-alt" iconSize="15"
-                                      styleClass="spam-section-icon" />
-                            <VBox spacing="3">
-                                <Label text="Bằng chứng đính kèm" styleClass="spam-section-title" />
-                                <Label text="Ảnh chụp màn hình và trích đoạn liên quan"
-                                       styleClass="spam-section-subtitle" />
-                            </VBox>
-                        </HBox>
-                        <FlowPane fx:id="evidenceList"
-                                  hgap="10" vgap="10"
-                                  styleClass="card-body,spam-evidence-grid" />
-                    </VBox>
                 </VBox>
 
                 <VBox fx:id="decisionPanel"
@@ -128,71 +118,53 @@
                                   styleClass="spam-section-icon" />
                         <VBox spacing="3">
                             <Label text="Xử lý báo cáo" styleClass="spam-section-title" />
-                            <Label text="Thông báo là bắt buộc với mọi quyết định"
+                            <Label text="Quyết định được lưu cùng báo cáo"
                                    styleClass="spam-section-subtitle" />
                         </VBox>
                     </HBox>
                     <VBox spacing="13" styleClass="card-body">
-                        <HBox alignment="TOP_LEFT" spacing="8" styleClass="spam-decision-note">
-                            <FontIcon iconLiteral="fas-exclamation-triangle" iconSize="14" />
-                            <Label text="Chỉ khóa tài khoản sau khi đã kiểm tra nội dung và bằng chứng."
-                                   wrapText="true" />
-                        </HBox>
-
-                        <VBox spacing="6" styleClass="spam-decision-field">
-                            <Label text="THỜI HẠN KHÓA" styleClass="filter-label" />
-                            <ComboBox fx:id="durationComboBox"
-                                      maxWidth="Infinity"
-                                      styleClass="filter-input" />
-                        </VBox>
-
-                        <VBox spacing="6" styleClass="spam-decision-field">
-                            <Label text="LÝ DO QUẢN TRỊ" styleClass="filter-label" />
-                            <TextArea fx:id="adminReasonArea"
-                                      promptText="Ghi nhận đánh giá và căn cứ đưa ra quyết định..."
-                                      wrapText="true"
-                                      styleClass="spam-decision-textarea" />
-                        </VBox>
-
-                        <VBox spacing="6" styleClass="spam-decision-field">
-                            <Label text="THÔNG BÁO CHO NGƯỜI BÁO CÁO" styleClass="filter-label" />
-                            <TextArea fx:id="reporterMessageArea"
-                                      promptText="Thông báo kết quả xử lý cho người báo cáo..."
-                                      wrapText="true"
-                                      styleClass="spam-decision-textarea" />
-                            <Label text="Thông báo là bắt buộc cho cả hai lựa chọn."
-                                   wrapText="true"
-                                   styleClass="spam-field-help" />
-                        </VBox>
-
-                        <Label fx:id="validationLabel"
-                               visible="false"
-                               managed="false"
-                               wrapText="true"
+                        <Label fx:id="reviewSummaryLabel" wrapText="true" />
+                        <Label fx:id="validationLabel" visible="false" managed="false" wrapText="true"
                                styleClass="spam-validation" />
+                        <VBox fx:id="reviewForm" spacing="13">
+                            <VBox spacing="6" styleClass="spam-decision-field">
+                                <Label text="THỜI HẠN KHÓA" styleClass="filter-label" />
+                                <ComboBox fx:id="durationComboBox"
+                                          maxWidth="Infinity"
+                                          styleClass="filter-input" />
+                            </VBox>
 
-                        <HBox spacing="8" styleClass="spam-decision-actions">
-                            <Button fx:id="lockAccountButton"
-                                    text="Khóa tài khoản"
-                                    onAction="#lockAccount"
-                                    maxWidth="Infinity"
-                                    HBox.hgrow="ALWAYS"
-                                    styleClass="button-lock,spam-lock-action">
-                                <graphic>
-                                    <FontIcon iconLiteral="fas-lock" iconSize="13" />
-                                </graphic>
-                            </Button>
-                            <Button fx:id="noLockButton"
-                                    text="Không khóa"
-                                    onAction="#doNotLock"
-                                    maxWidth="Infinity"
-                                    HBox.hgrow="ALWAYS"
-                                    styleClass="button-no-lock,spam-no-lock-action">
-                                <graphic>
-                                    <FontIcon iconLiteral="fas-check" iconSize="13" />
-                                </graphic>
-                            </Button>
-                        </HBox>
+                            <VBox spacing="6" styleClass="spam-decision-field">
+                                <Label text="LÝ DO KHÓA" styleClass="filter-label" />
+                                <TextArea fx:id="adminReasonArea"
+                                          promptText="Lý do khóa tài khoản..."
+                                          wrapText="true"
+                                          styleClass="spam-decision-textarea" />
+                            </VBox>
+
+                            <HBox spacing="8" styleClass="spam-decision-actions">
+                                <Button fx:id="lockAccountButton"
+                                        text="Khóa tài khoản"
+                                        onAction="#lockAccount"
+                                        maxWidth="Infinity"
+                                        HBox.hgrow="ALWAYS"
+                                        styleClass="button-lock,spam-lock-action">
+                                    <graphic>
+                                        <FontIcon iconLiteral="fas-lock" iconSize="13" />
+                                    </graphic>
+                                </Button>
+                                <Button fx:id="noLockButton"
+                                        text="Không khóa"
+                                        onAction="#doNotLock"
+                                        maxWidth="Infinity"
+                                        HBox.hgrow="ALWAYS"
+                                        styleClass="button-no-lock,spam-no-lock-action">
+                                    <graphic>
+                                        <FontIcon iconLiteral="fas-check" iconSize="13" />
+                                    </graphic>
+                                </Button>
+                            </HBox>
+                        </VBox>
                     </VBox>
                 </VBox>
             </GridPane>

@@ -25,11 +25,15 @@ public enum DomainRequest {
     ADMIN_UNLOCK_USER(UserId.class), ADMIN_DELETE_USER(AdminModeration.class),
     ADMIN_RESET_PASSWORD(AdminPassword.class), ADMIN_LIST_FRIENDS(AdminFriendPage.class),
     ADMIN_LOGIN_HISTORY(AdminHistoryPage.class), ADMIN_LIST_GROUPS(AdminGroupList.class),
-    ADMIN_GET_GROUP(AdminGroupDetail.class), LLM_REWRITE(Rewrite.class);
+    ADMIN_GET_GROUP(AdminGroupDetail.class), ADMIN_LIST_SPAM_REPORTS(AdminSpamList.class),
+    ADMIN_GET_SPAM_REPORT(AdminSpamDetail.class), ADMIN_REVIEW_SPAM_REPORT(AdminSpamReview.class), LLM_REWRITE(Rewrite.class);
 
     // Keep projections with user-entered text below the protocol frame limit.
     public record AdminGroupList(String keyword, String sortBy, String direction, long offset) {}
     public record AdminGroupDetail(long conversationId, long afterUserId) {}
+    public record AdminSpamList(String keyword, String status, String sort, String from, String to, long offset) {}
+    public record AdminSpamDetail(long reportId) {}
+    public record AdminSpamReview(long reportId, String decision, String duration, String reason) {}
 
     public static final int ADMIN_PAGE_SIZE = 10;
 
