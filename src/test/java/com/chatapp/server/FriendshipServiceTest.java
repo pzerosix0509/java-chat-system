@@ -11,6 +11,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class FriendshipServiceTest {
@@ -101,11 +102,58 @@ class FriendshipServiceTest {
                 () -> service.unfriend(null, 2, 1)).code);
     }
 
+    @Test
+    void allowsProfileAccessForActiveUnblockedFriends() {
+        var repository = new FakeRequests(RequestStatus.ACCEPTED, false, false);
+        repository.relationship = FriendRelationship.FRIEND;
+        var service = new FriendshipService(null, repository);
+
+        assertDoesNotThrow(() -> service.requireFriendshipLocked(null, 1, 2));
+        assertDoesNotThrow(() -> service.requireFriendshipLocked(null, 2, 1));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = FriendRelationship.class, names = "FRIEND", mode = EnumSource.Mode.EXCLUDE)
+    void deniesProfileAccessWithoutAnAcceptedFriendship(FriendRelationship relationship) {
+        var repository = new FakeRequests(RequestStatus.PENDING, false, false);
+        repository.relationship = relationship;
+        var service = new FriendshipService(null, repository);
+
+        var rejection = assertThrows(FriendshipService.Rejected.class,
+                () -> service.requireFriendshipLocked(null, 1, 2));
+
+        assertEquals("NOT_FRIENDS", rejection.code);
+    }
+
+    @ParameterizedTest
+    @MethodSource("profileAccessDenials")
+    void deniesProfileAccessForInvalidInactiveOrBlockedAccounts(long target,
+            boolean receiverBlocksSender, boolean senderBlocksReceiver, String code) {
+        var repository = new FakeRequests(RequestStatus.ACCEPTED, receiverBlocksSender, senderBlocksReceiver);
+        repository.relationship = FriendRelationship.FRIEND;
+        var service = new FriendshipService(null, repository);
+
+        var rejection = assertThrows(FriendshipService.Rejected.class,
+                () -> service.requireFriendshipLocked(null, 1, target));
+
+        assertEquals(code, rejection.code);
+    }
+
+    private static Stream<Arguments> profileAccessDenials() {
+        return Stream.of(
+                Arguments.of(0, false, false, "VALIDATION"),
+                Arguments.of(1, false, false, "VALIDATION"),
+                Arguments.of(3, false, false, "NOT_FOUND"),
+                Arguments.of(2, true, false, "BLOCKED"),
+                Arguments.of(2, false, true, "BLOCKED"));
+    }
+
     private static final class FakeRequests extends FriendRequestDao {
         private RequestStatus status;
         private final boolean receiverBlocksSender;
         private final boolean senderBlocksReceiver;
         private boolean friends;
+        private FriendRelationship relationship = FriendRelationship.NONE;
 
         private FakeRequests(RequestStatus status, boolean receiverBlocksSender, boolean senderBlocksReceiver) {
             this.status = status;
@@ -123,6 +171,10 @@ class FriendshipServiceTest {
 
         @Override public boolean isBlocked(Connection connection, long first, long second) {
             return receiverBlocksSender || senderBlocksReceiver;
+        }
+
+        @Override public FriendRelationship relationship(Connection connection, long actor, long other) {
+            return relationship;
         }
 
         @Override public boolean respond(Connection connection, long requestId, long receiver, RequestStatus next) {

@@ -14,13 +14,18 @@ import java.time.format.DateTimeParseException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BiFunction;
 
 
 public final class ProfileService {
-    private final HeartbeatTask transport;
+    private final BiFunction<String, ObjectNode, CompletableFuture<ObjectNode>> request;
 
     public ProfileService(HeartbeatTask transport) {
-        this.transport = transport;
+        this((type, payload) -> transport.request(type, payload));
+    }
+
+    ProfileService(BiFunction<String, ObjectNode, CompletableFuture<ObjectNode>> request) {
+        this.request = request;
     }
 
     public CompletableFuture<UserProfile> loadProfile() {
@@ -35,7 +40,7 @@ public final class ProfileService {
             DomainRequest type,
             ObjectNode payload
     ) {
-        return transport.request(type.name(), payload).handle((response, failure) -> {
+        return request.apply(type.name(), payload).handle((response, failure) -> {
             if (failure != null) {
                 while (failure instanceof CompletionException wrapper && wrapper.getCause() != null) {
                     failure = wrapper.getCause();
