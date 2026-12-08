@@ -28,6 +28,8 @@
                     <FontIcon iconLiteral="fas-arrow-left" iconSize="13" />
                 </graphic>
             </Button>
+            <Button text="Làm mới" onAction="#refreshGroup" styleClass="button-outline" />
+            <Label fx:id="groupDetailState" wrapText="true" />
 
             <GridPane hgap="16" styleClass="group-detail-layout">
                 <columnConstraints>

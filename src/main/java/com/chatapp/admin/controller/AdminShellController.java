@@ -8,6 +8,7 @@ import com.chatapp.admin.service.AdminAuthService;
 import com.chatapp.user.auth.AuthFailure;
 import javafx.application.Platform;
 import com.chatapp.admin.dto.GroupRow;
+import com.chatapp.admin.service.GroupAdminService;
 import com.chatapp.admin.dto.SpamReportRow;
 import com.chatapp.admin.dto.UserRow;
 import com.chatapp.admin.navigation.AdminNavigator;
@@ -109,7 +110,8 @@ public class AdminShellController {
 
     private UserRow selectedUser;
 
-    private GroupRow selectedGroup;
+    private long selectedGroupId;
+    private GroupAdminService.Filters groupFilters = GroupAdminService.Filters.DEFAULT;
 
     private SpamReportRow selectedSpamReport;
 
@@ -231,13 +233,17 @@ public class AdminShellController {
 
         if (route == AdminRoute.GROUPS) {
             GroupListController controller = loader.getController();
-            controller.setViewGroupHandler(this::showGroupDetail);
+            controller.setViewGroupHandler(group -> {
+                groupFilters = controller.appliedFilters();
+                showGroupDetail(group);
+            });
+            if (authService != null) controller.load(new GroupAdminService(authService.transport()), groupFilters);
             return;
         }
 
         if (route == AdminRoute.GROUP_DETAIL) {
             GroupDetailController controller = loader.getController();
-            controller.setGroup(selectedGroup);
+            if (authService != null) controller.load(new GroupAdminService(authService.transport()), selectedGroupId);
             controller.setBackHandler(
                 () -> navigate(AdminRoute.GROUPS, groupsButton)
             );
@@ -267,7 +273,7 @@ public class AdminShellController {
     }
 
     private void showGroupDetail(GroupRow group) {
-        selectedGroup = group;
+        selectedGroupId = group.getId();
         navigate(AdminRoute.GROUP_DETAIL, groupsButton);
     }
 

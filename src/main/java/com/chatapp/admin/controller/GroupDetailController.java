@@ -1,11 +1,13 @@
 package com.chatapp.admin.controller;
 
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
 import com.chatapp.admin.component.SortableTableView;
 import com.chatapp.admin.dto.GroupRow;
 import com.chatapp.admin.dto.GroupRow.MemberRow;
+import com.chatapp.admin.dto.UserRow.Status;
+import com.chatapp.admin.service.GroupAdminService;
+import javafx.application.Platform;
 
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
@@ -69,7 +71,10 @@ public class GroupDetailController {
     @FXML
     private TableColumn<MemberRow, String> adminRoleColumn;
 
-    private GroupRow group;
+    @FXML private Label groupDetailState;
+    private GroupAdminService groupService;
+    private long groupId;
+    private long requestVersion;
     private Runnable backHandler = () -> {
     };
 
@@ -91,9 +96,41 @@ public class GroupDetailController {
         );
     }
 
-    public void setGroup(GroupRow group) {
-        this.group = group;
-        refreshView();
+    public void load(GroupAdminService service, long id) {
+        groupService = service;
+        groupId = id;
+        refreshGroup();
+    }
+
+    @FXML
+    private void refreshGroup() {
+        if (groupService == null) return;
+        long version = ++requestVersion;
+        groupDetailState.setText("Đang tải chi tiết nhóm…");
+        groupInitialsLabel.setText("");
+        groupNameLabel.setText("Nhóm chat");
+        groupCodeLabel.setText("");
+        creatorLabel.setText("—");
+        createdAtLabel.setText("—");
+        memberCountLabel.setText("—");
+        adminCountLabel.setText("—");
+        membersTable.getItems().clear();
+        adminsTable.getItems().clear();
+        membersTable.setPlaceholder(new Label("Đang tải…"));
+        adminsTable.setPlaceholder(new Label("Đang tải…"));
+        groupService.detail(groupId).whenCompleteAsync((group, failure) -> {
+            if (version != requestVersion) return;
+            if (failure != null) {
+                groupDetailState.setText(GroupAdminService.errorMessage(failure));
+                membersTable.setPlaceholder(new Label("Không tải được thành viên."));
+                adminsTable.setPlaceholder(new Label("Không tải được quản trị viên nhóm."));
+                return;
+            }
+            groupDetailState.setText("");
+            membersTable.setPlaceholder(new Label("Nhóm chưa có thành viên còn hiệu lực."));
+            adminsTable.setPlaceholder(new Label("Nhóm chưa có quản trị viên còn hiệu lực."));
+            refreshView(group);
+        }, Platform::runLater);
     }
 
     public void setBackHandler(Runnable backHandler) {
@@ -105,18 +142,15 @@ public class GroupDetailController {
 
     @FXML
     private void goBack() {
+        requestVersion++;
         backHandler.run();
     }
 
-    private void refreshView() {
-        if (group == null) {
-            return;
-        }
-
+    private void refreshView(GroupRow group) {
         groupInitialsLabel.setText(group.getInitials());
         groupNameLabel.setText(group.getName());
         groupCodeLabel.setText("ID #" + group.getGroupCode());
-        creatorLabel.setText(group.getCreator().getFullName());
+        creatorLabel.setText(group.getCreatorName());
         createdAtLabel.setText(group.getCreatedAt().format(DATE_TIME_FORMAT));
         memberCountLabel.setText(
             Integer.toString(group.getMemberCount())
@@ -154,12 +188,13 @@ public class GroupDetailController {
                     return;
                 }
 
-                Label avatar = new Label(member.user().getInitials());
+                Label avatar = new Label(member.username().substring(0, 1).toUpperCase(java.util.Locale.ROOT));
                 avatar.getStyleClass().add("table-user-avatar");
-                Label name = new Label(member.user().getFullName());
+                Label name = new Label(member.fullName());
                 name.getStyleClass().add("table-user-name");
                 Label username = new Label(
-                    "@" + member.user().getUsername()
+                    "@" + member.username() + (member.status() == Status.ACTIVE
+                        ? "" : " · " + member.status().getLabel())
                 );
                 username.getStyleClass().add("table-user-username");
                 javafx.scene.layout.HBox content =
@@ -174,7 +209,7 @@ public class GroupDetailController {
         });
         emailColumn.setCellValueFactory(
             data -> new ReadOnlyStringWrapper(
-                data.getValue().user().getEmail()
+                data.getValue().email()
             )
         );
         joinedColumn.setCellValueFactory(
@@ -186,7 +221,7 @@ public class GroupDetailController {
         );
         roleColumn.setCellValueFactory(data -> new ReadOnlyStringWrapper(
             data.getValue().administrator()
-                ? "Quản trị viên"
+                ? "Quản trị viên nhóm"
                 : "Thành viên"
         ));
     }

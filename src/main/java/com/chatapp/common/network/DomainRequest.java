@@ -24,9 +24,13 @@ public enum DomainRequest {
     ADMIN_UPDATE_USER(AdminUserForm.class), ADMIN_LOCK_USER(AdminModeration.class),
     ADMIN_UNLOCK_USER(UserId.class), ADMIN_DELETE_USER(AdminModeration.class),
     ADMIN_RESET_PASSWORD(AdminPassword.class), ADMIN_LIST_FRIENDS(AdminFriendPage.class),
-    ADMIN_LOGIN_HISTORY(AdminHistoryPage.class), LLM_REWRITE(Rewrite.class);
+    ADMIN_LOGIN_HISTORY(AdminHistoryPage.class), ADMIN_LIST_GROUPS(AdminGroupList.class),
+    ADMIN_GET_GROUP(AdminGroupDetail.class), LLM_REWRITE(Rewrite.class);
 
     // Keep projections with user-entered text below the protocol frame limit.
+    public record AdminGroupList(String keyword, String sortBy, String direction, long offset) {}
+    public record AdminGroupDetail(long conversationId, long afterUserId) {}
+
     public static final int ADMIN_PAGE_SIZE = 10;
 
     private final Class<?> payloadType;
