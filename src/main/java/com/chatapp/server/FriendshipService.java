@@ -65,6 +65,23 @@ final class FriendshipService {
         return sender;
     }
 
+    void requireFriendshipLocked(Connection connection, long actor, long target) throws SQLException {
+        validatePair(actor, target);
+
+        requireActivePair(connection, actor, target);
+
+        if (requests.isBlocked(connection, actor, target)){
+            throw blocked();
+        }
+
+        if (requests.relationship(connection, actor, target) != FriendRelationship.FRIEND){
+            throw new Rejected(
+                    "NOT_FRIENDS",
+                    "Hai tài khoản không phải bạn bè."
+            );
+        }
+    }
+
     void unfriend(long actor, long target) throws SQLException {
         validatePair(actor, target);
         database.inTransaction(connection -> {

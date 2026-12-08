@@ -33,10 +33,12 @@ public final class ServerMain {
 
             var sessions = accountAuth.registerHandlers(router,
                 java.time.Duration.ofSeconds(config.server().presenceTimeoutSeconds()), java.time.Clock.systemUTC());
-            new UserProfileHandler(accountAuth, database).registerHandlers(router);
+            var friendships = new FriendshipService(database);
+
             new SearchHandler(accountAuth, new SearchService(database)).registerHandlers(router);
             new BlockHandler(accountAuth, new BlockService(database), sessions).registerHandlers(router);
-            new FriendshipHandler(accountAuth, new FriendshipService(database), sessions).registerHandlers(router);
+            new FriendshipHandler(accountAuth, friendships, sessions).registerHandlers(router);
+            new UserProfileHandler(accountAuth, database, friendships).registerHandlers(router);
             new SpamReportHandler(accountAuth, new SpamReportService(database)).registerHandlers(router);
             new LlmHandler(accountAuth, new LlmService(database, config.llm())).registerHandlers(router);
             var chat = new ChatService(database);
