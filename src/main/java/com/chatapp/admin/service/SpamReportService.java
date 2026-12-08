@@ -1,159 +1,85 @@
 package com.chatapp.admin.service;
 
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Optional;
-
 import com.chatapp.admin.dto.SpamReportRow;
-import com.chatapp.admin.dto.SpamReportRow.ConversationContext;
-import com.chatapp.admin.dto.SpamReportRow.Evidence;
-import com.chatapp.admin.dto.SpamReportRow.Status;
-import com.chatapp.admin.dto.UserRow;
-
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
+import com.chatapp.admin.dto.SpamReportRow.*;
+import com.chatapp.common.network.DomainRequest;
+import com.chatapp.common.network.HeartbeatTask;
+import com.chatapp.common.network.Protocol;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 public final class SpamReportService {
-
-    private static final SpamReportService INSTANCE =
-        new SpamReportService();
-
-    private final ObservableList<SpamReportRow> reports =
-        FXCollections.observableArrayList();
-
-    private SpamReportService() {
-        seedReports();
+    public record Filters(String keyword, LocalDate from, LocalDate to, String status, String sort) {
+        public static final Filters DEFAULT = new Filters("", null, null, "", "NEWEST");
     }
 
-    public static SpamReportService getInstance() {
-        return INSTANCE;
+    private final HeartbeatTask transport;
+
+    public SpamReportService(HeartbeatTask transport) {
+        this.transport = transport;
     }
 
-    public ObservableList<SpamReportRow> getReports() {
-        return FXCollections.unmodifiableObservableList(reports);
+    public CompletableFuture<List<SpamReportRow>> list(Filters filters) {
+        var zone = ZoneId.systemDefault();
+        var payload = Protocol.object().put("keyword", filters.keyword()).put("status", filters.status())
+            .put("sort", filters.sort());
+        if (filters.from() != null) payload.put("from", filters.from().atStartOfDay(zone).toInstant().toString());
+        if (filters.to() != null) payload.put("to", filters.to().plusDays(1).atStartOfDay(zone).toInstant().toString());
+        return page(payload, new ArrayList<>());
     }
 
-    public Optional<SpamReportRow> findById(long id) {
-        return reports.stream()
-            .filter(report -> report.getId() == id)
-            .findFirst();
+    private CompletableFuture<List<SpamReportRow>> page(ObjectNode payload, List<SpamReportRow> reports) {
+        return request(DomainRequest.ADMIN_LIST_SPAM_REPORTS, payload.deepCopy().put("offset", reports.size()))
+            .thenCompose(result -> {
+                result.path("items").forEach(item -> reports.add(read(item, false)));
+                return result.path("hasNext").asBoolean()
+                    ? page(payload, reports) : CompletableFuture.completedFuture(List.copyOf(reports));
+            });
     }
 
-    public void recordDecision(
-        SpamReportRow report,
-        boolean lockAccount,
-        String duration,
-        String adminReason,
-        String reporterMessage
-    ) {
-        if (lockAccount) {
-            LegacyReportPeople.getInstance().lockUser(
-                report.getAccused(),
-                calculateLockUntil(duration),
-                adminReason
-            );
-        }
-        report.setDecision(
-            lockAccount ? "Khóa tài khoản" : "Không khóa",
-            lockAccount ? duration : null,
-            adminReason,
-            reporterMessage
-        );
+    public CompletableFuture<SpamReportRow> detail(long id) {
+        return request(DomainRequest.ADMIN_GET_SPAM_REPORT, Protocol.object().put("reportId", id))
+            .thenApply(result -> read(result, true));
     }
 
-    private LocalDateTime calculateLockUntil(String duration) {
-        LocalDateTime now = LocalDateTime.now();
-        return switch (duration) {
-            case "24 giờ" -> now.plusHours(24);
-            case "3 ngày" -> now.plusDays(3);
-            case "7 ngày" -> now.plusDays(7);
-            case "30 ngày" -> now.plusDays(30);
-            case "Vĩnh viễn" -> null;
-            default -> throw new IllegalArgumentException(
-                "Thời hạn khóa không hợp lệ: " + duration
-            );
-        };
+    public CompletableFuture<SpamReportRow> review(long id, String duration, String reason) {
+        var payload = Protocol.object().put("reportId", id).put("decision", duration == null ? "DISMISS" : "LOCK");
+        if (duration != null) payload.put("duration", duration).put("reason", reason);
+        return request(DomainRequest.ADMIN_REVIEW_SPAM_REPORT, payload).thenApply(result -> read(result, true));
     }
 
-    private void seedReports() {
-        List<UserRow> users = LegacyReportPeople.getInstance().getUsers();
-        reports.addAll(
-            createReport(
-                1, LocalDateTime.of(2026, 11, 17, 9, 18),
-                users.get(3), users.get(2),
-                "Gửi tin nhắn quảng cáo lặp lại",
-                "Tài khoản này liên tục gửi cùng một nội dung quảng cáo và đường dẫn lạ vào cuộc trò chuyện, kể cả sau khi tôi đã yêu cầu dừng lại.",
-                LocalDateTime.of(2026, 11, 17, 8, 54),
-                Status.PENDING
-            ),
-            createReport(
-                2, LocalDateTime.of(2026, 11, 17, 8, 42),
-                users.get(0), users.get(6),
-                "Nội dung không phù hợp",
-                "Người dùng gửi nội dung không phù hợp trong cuộc trò chuyện riêng.",
-                LocalDateTime.of(2026, 11, 17, 8, 20),
-                Status.REVIEWING
-            ),
-            createReport(
-                3, LocalDateTime.of(2026, 11, 16, 22, 5),
-                users.get(4), users.get(2),
-                "Làm phiền trong nhóm chat",
-                "Người dùng gửi nhiều tin nhắn liên tiếp vào nhóm sau khi được yêu cầu dừng lại.",
-                LocalDateTime.of(2026, 11, 16, 21, 40),
-                Status.PENDING
-            ),
-            createReport(
-                4, LocalDateTime.of(2026, 11, 16, 18, 37),
-                users.get(1), users.get(6),
-                "Gửi liên kết đáng ngờ",
-                "Liên kết được gửi trong cuộc trò chuyện có dấu hiệu dẫn đến trang giả mạo.",
-                LocalDateTime.of(2026, 11, 16, 18, 10),
-                Status.RESOLVED
-            ),
-            createReport(
-                5, LocalDateTime.of(2026, 11, 15, 14, 21),
-                users.get(5), users.get(2),
-                "Spam nhiều cuộc trò chuyện",
-                "Cùng một nội dung được gửi lặp lại cho nhiều người dùng trong thời gian ngắn.",
-                LocalDateTime.of(2026, 11, 15, 13, 55),
-                Status.PENDING
-            )
-        );
+    private CompletableFuture<JsonNode> request(DomainRequest action, ObjectNode payload) {
+        return transport.request(action.name(), payload).thenApply(packet -> packet.path("result"));
     }
 
-    private SpamReportRow createReport(
-        long id,
-        LocalDateTime createdAt,
-        UserRow reporter,
-        UserRow accused,
-        String reason,
-        String content,
-        LocalDateTime conversationTime,
-        Status status
-    ) {
-        return new SpamReportRow(
-            id,
-            createdAt,
-            reporter,
-            accused,
-            reason,
-            content,
-            new ConversationContext(conversationTime, "Cuộc trò chuyện trực tiếp"),
-            List.of(
-                new Evidence(
-                    "Ảnh chụp màn hình hội thoại",
-                    "Bản xem trước hội thoại do hệ thống tạo",
-                    "",
-                    false
-                ),
-                new Evidence(
-                    "Trích đoạn 12 tin nhắn",
-                    "TXT · 8 KB · Nội dung minh họa",
-                    "",
-                    true
-                )
-            ),
-            status
-        );
+    public static String errorMessage(Throwable error) {
+        while (error instanceof CompletionException && error.getCause() != null) error = error.getCause();
+        return error instanceof Protocol.Failure ? error.getMessage()
+            : "Mất kết nối hoặc hết thời gian chờ. Hãy làm mới để kiểm tra kết quả.";
+    }
+
+    private static SpamReportRow read(JsonNode row, boolean detailed) {
+        Detail detail = detailed ? new Detail(row.path("details").asText(""), row.path("reviewer_username").asText(""),
+            time(row.path("reviewed_at")), row.path("accused_status").asText(), time(row.path("locked_until")),
+            row.hasNonNull("message_id") ? row.path("message_id").asLong() : null,
+            time(row.path("message_created_at")), row.path("conversation_type").asText(""),
+            row.path("message_encrypted").asBoolean(), row.path("message_deleted").asBoolean()) : null;
+        return new SpamReportRow(row.path("report_id").asLong(), time(row.path("created_at")),
+            new Party(row.path("reporter_username").asText(), row.path("reporter_name").asText()),
+            new Party(row.path("accused_username").asText(), row.path("accused_name").asText()),
+            row.path("reason").asText(), Status.valueOf(row.path("status").asText()), detail);
+    }
+
+    private static LocalDateTime time(JsonNode value) {
+        return value.isTextual()
+            ? OffsetDateTime.parse(value.asText()).atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime() : null;
     }
 }

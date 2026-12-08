@@ -62,8 +62,8 @@ record AdminUsers(DbUtil database, PasswordHasher passwords, ServerSessionManage
         return result;
     }
     static final com.fasterxml.jackson.databind.ObjectMapper JSON=new com.fasterxml.jackson.databind.ObjectMapper();
-    private static final class AdminInput extends IllegalArgumentException {
-        private final String code;
+    static final class AdminInput extends IllegalArgumentException {
+        final String code;
         AdminInput(String code, String message) {
             super(message);
             this.code = code;

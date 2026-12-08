@@ -3,9 +3,6 @@ package com.chatapp.admin.controller;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Locale;
 import java.util.function.Consumer;
 
 import org.kordamp.ikonli.javafx.FontIcon;
@@ -16,6 +13,7 @@ import com.chatapp.admin.dto.SpamReportRow;
 import com.chatapp.admin.dto.SpamReportRow.Status;
 import com.chatapp.admin.service.SpamReportService;
 
+import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
@@ -36,8 +34,9 @@ public class SpamReportsController {
     private static final DateTimeFormatter DATE_TIME_FORMAT =
         DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm");
 
-    private final SpamReportService reportService =
-        SpamReportService.getInstance();
+    private SpamReportService reportService;
+    private SpamReportService.Filters applied = SpamReportService.Filters.DEFAULT;
+    private int generation;
 
     @FXML
     private TextField keywordField;
@@ -87,7 +86,26 @@ public class SpamReportsController {
         DatePickerStyler.installCalendarIcon(toDatePicker);
         configureFilters();
         configureTable();
+        reportsTable.setPlaceholder(new Label("Chưa tải báo cáo."));
+    }
+
+    public void load(SpamReportService service, SpamReportService.Filters filters) {
+        reportService = service;
+        applied = filters;
+        keywordField.setText(filters.keyword());
+        fromDatePicker.setValue(filters.from());
+        toDatePicker.setValue(filters.to());
+        statusFilter.setValue(filters.status().isEmpty() ? "Tất cả" : Status.valueOf(filters.status()).getLabel());
+        sortFilter.setValue(switch (filters.sort()) {
+            case "OLDEST" -> "Cũ nhất";
+            case "USERNAME" -> "Tên đăng nhập người bị báo cáo";
+            default -> "Mới nhất";
+        });
         refreshReports();
+    }
+
+    public SpamReportService.Filters appliedFilters() {
+        return applied;
     }
 
     public void setViewReportHandler(
@@ -111,7 +129,15 @@ public class SpamReportsController {
             filterWarningLabel.setManaged(true);
             return;
         }
-        hideWarning();
+        String status = java.util.Arrays.stream(Status.values())
+            .filter(item -> item.getLabel().equals(statusFilter.getValue()))
+            .map(Enum::name).findFirst().orElse("");
+        String sort = switch (sortFilter.getValue()) {
+            case "Cũ nhất" -> "OLDEST";
+            case "Tên đăng nhập người bị báo cáo" -> "USERNAME";
+            default -> "NEWEST";
+        };
+        applied = new SpamReportService.Filters(keywordField.getText().strip(), from, to, status, sort);
         refreshReports();
     }
 
@@ -122,21 +148,22 @@ public class SpamReportsController {
         toDatePicker.setValue(null);
         statusFilter.getSelectionModel().selectFirst();
         sortFilter.setValue("Mới nhất");
-        hideWarning();
+        applied = SpamReportService.Filters.DEFAULT;
         refreshReports();
     }
 
     private void configureFilters() {
         statusFilter.getItems().setAll(
             "Tất cả",
-            Status.PENDING.getLabel(),
-            Status.REVIEWING.getLabel(),
-            Status.RESOLVED.getLabel()
+            Status.OPEN.getLabel(),
+            Status.REVIEWED.getLabel(),
+            Status.ACTIONED.getLabel(),
+            Status.DISMISSED.getLabel()
         );
         sortFilter.getItems().setAll(
             "Mới nhất",
             "Cũ nhất",
-            "Tên đăng nhập"
+            "Tên đăng nhập người bị báo cáo"
         );
         statusFilter.getSelectionModel().selectFirst();
         sortFilter.setValue("Mới nhất");
@@ -184,11 +211,7 @@ public class SpamReportsController {
                 Label badge = new Label(status.getLabel());
                 badge.getStyleClass().addAll(
                     "spam-status-badge",
-                    switch (status) {
-                        case PENDING -> "spam-status-pending";
-                        case REVIEWING -> "spam-status-reviewing";
-                        case RESOLVED -> "spam-status-resolved";
-                    }
+                    status.style()
                 );
                 setGraphic(badge);
             }
@@ -251,66 +274,29 @@ public class SpamReportsController {
         };
     }
 
+    @FXML
     private void refreshReports() {
-        String keyword = keywordField.getText()
-            .trim()
-            .toLowerCase(Locale.ROOT);
-        LocalDate from = fromDatePicker.getValue();
-        LocalDate to = toDatePicker.getValue();
-        String selectedStatus = statusFilter.getValue();
-
-        List<SpamReportRow> filtered = reportService.getReports().stream()
-            .filter(report -> matchesKeyword(report, keyword))
-            .filter(report -> matchesDate(report, from, to))
-            .filter(report -> selectedStatus == null
-                || selectedStatus.startsWith("Tất cả")
-                || report.getStatus().getLabel().equals(selectedStatus))
-            .sorted(createComparator())
-            .toList();
-
-        reportsTable.setItems(FXCollections.observableArrayList(filtered));
-        reportsTable.refresh();
-    }
-
-    private boolean matchesKeyword(SpamReportRow report, String keyword) {
-        if (keyword.isEmpty()) {
-            return true;
-        }
-        return report.getReporter().getFullName().toLowerCase(Locale.ROOT)
-                .contains(keyword)
-            || report.getReporter().getUsername().toLowerCase(Locale.ROOT)
-                .contains(keyword)
-            || report.getAccused().getFullName().toLowerCase(Locale.ROOT)
-                .contains(keyword)
-            || report.getAccused().getUsername().toLowerCase(Locale.ROOT)
-                .contains(keyword);
-    }
-
-    private boolean matchesDate(
-        SpamReportRow report,
-        LocalDate from,
-        LocalDate to
-    ) {
-        LocalDate date = report.getCreatedAt().toLocalDate();
-        return (from == null || !date.isBefore(from))
-            && (to == null || !date.isAfter(to));
-    }
-
-    private Comparator<SpamReportRow> createComparator() {
-        String selectedSort = sortFilter.getValue();
-        return switch (selectedSort == null
-            ? "Mới nhất"
-            : selectedSort) {
-            case "Cũ nhất" ->
-                Comparator.comparing(SpamReportRow::getCreatedAt);
-            case "Tên đăng nhập" -> Comparator.comparing(
-                report -> report.getAccused().getUsername(),
-                String.CASE_INSENSITIVE_ORDER
-            );
-            default -> Comparator.comparing(
-                SpamReportRow::getCreatedAt
-            ).reversed();
-        };
+        if (reportService == null) return;
+        int version = ++generation;
+        var filters = applied;
+        hideWarning();
+        reportsTable.getItems().clear();
+        reportsTable.setPlaceholder(new Label("Đang tải báo cáo…"));
+        reportService.list(filters).whenCompleteAsync((reports, error) -> {
+            if (version != generation) return;
+            if (error != null) {
+                filterWarningLabel.setText(SpamReportService.errorMessage(error));
+                filterWarningLabel.setVisible(true);
+                filterWarningLabel.setManaged(true);
+                reportsTable.setPlaceholder(new Label("Không tải được báo cáo."));
+                return;
+            }
+            reportsTable.getSortOrder().clear();
+            reportsTable.setItems(FXCollections.observableArrayList(reports));
+            reportsTable.setPlaceholder(new Label(filters.keyword().isEmpty() && filters.from() == null
+                && filters.to() == null && filters.status().isEmpty()
+                ? "Chưa có báo cáo spam." : "Không có báo cáo phù hợp bộ lọc."));
+        }, Platform::runLater);
     }
 
     private void hideWarning() {
