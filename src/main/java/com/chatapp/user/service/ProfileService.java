@@ -27,6 +27,10 @@ public final class ProfileService {
         return requestProfile(DomainRequest.AUTH_PROFILE_GET, Protocol.object());
     }
 
+    public CompletableFuture<UserProfile> loadFriendProfile(long friendId) {
+        return requestProfile(DomainRequest.FRIEND_PROFILE_GET, Protocol.object().put("friendId", friendId));
+    }
+
     private CompletableFuture<UserProfile> requestProfile(
             DomainRequest type,
             ObjectNode payload

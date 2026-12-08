@@ -12,6 +12,7 @@ import java.util.concurrent.CompletionException;
 
 import javafx.application.Platform;
 import javafx.fxml.FXML;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.StackPane;
@@ -27,12 +28,17 @@ import com.chatapp.user.auth.AuthValidation;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 
 import javafx.util.converter.LocalDateStringConverter;
 
 public class ProfileController {
     @FXML private StackPane profileAvatar;
     @FXML private Button backButton;
+    @FXML private Node profileNavigation;
+    @FXML private Node profileEditActions;
+    @FXML private Label privacyTitle;
+    @FXML private VBox privacyCard;
     @FXML private Button editButton;
     @FXML private Label profileStatusLabel;
     @FXML private Label displayNameLabel;
@@ -70,6 +76,19 @@ public class ProfileController {
 
     void onShow(Runnable backAction) {
         this.backAction = backAction;
+        loadProfile(null);
+    }
+
+    void onShowFriend(long friendId) {
+        for (var node : List.of(profileNavigation, profileEditActions, privacyTitle, privacyCard, profileReadCard)) {
+            node.setVisible(false);
+            node.setManaged(false);
+        }
+        loadProfile(friendId);
+    }
+
+    private void loadProfile(Long friendId) {
+        boolean viewingFriend = friendId != null;
         editButton.setDisable(true);
 
         String token = session.current()
@@ -78,7 +97,11 @@ public class ProfileController {
 
         var transport = session.transport();
         if (token.isBlank() || transport == null) {
-            session.clear();
+            if (viewingFriend) {
+                profileStatusLabel.setText("Không có phiên kết nối để tải hồ sơ.");
+            } else {
+                session.clear();
+            }
             return;
         }
 
@@ -86,12 +109,15 @@ public class ProfileController {
 
         profiles = new ProfileService(transport);
 
-        profiles.loadProfile().whenCompleteAsync((profile, error) -> {
+        var request = viewingFriend ? profiles.loadFriendProfile(friendId) : profiles.loadProfile();
+        request.whenCompleteAsync((profile, error) -> {
             String currentToken = session.current()
                     .map(AuthResult::sessionToken)
                     .orElse("");
 
-            if (backButton.getScene() == null || !token.equals(currentToken)) {
+            var scene = backButton.getScene();
+            if (scene == null || !token.equals(currentToken)
+                    || (viewingFriend && (scene.getWindow() == null || !scene.getWindow().isShowing()))) {
                 return;
             }
 
@@ -110,10 +136,15 @@ public class ProfileController {
                 return;
             }
 
-            loadedProfile = profile;
             displayProfile(profile);
             profileStatusLabel.setText("");
-            editButton.setDisable(false);
+            if (viewingFriend) {
+                profileReadCard.setManaged(true);
+                profileReadCard.setVisible(true);
+            } else {
+                loadedProfile = profile;
+                editButton.setDisable(false);
+            }
         }, Platform::runLater);
     }
 

@@ -10,6 +10,7 @@ import com.chatapp.server.ChatServer;
 import com.chatapp.server.MessageRouter;
 import com.chatapp.user.UserApp;
 import com.chatapp.user.auth.AuthResult;
+import com.chatapp.user.controller.ChatController;
 import com.chatapp.user.controller.GroupChatController;
 import com.chatapp.user.controller.GroupListController;
 import com.chatapp.user.controller.GroupSettingsController;
@@ -34,12 +35,15 @@ import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
+import javafx.stage.Modality;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
@@ -132,6 +136,87 @@ class JavaFxBootstrapIT {
                 assertNotNull(page, "FXML failed: " + route.getFxmlPath());
             }
         });
+    }
+
+    @Test
+    void chatOpensPeerProfileWithoutReplacingConversation() throws Exception {
+        var requestedFriend = new CompletableFuture<Long>();
+        var router = new MessageRouter();
+        router.register("HEARTBEAT", (payload, events) -> Protocol.object());
+        router.register("AUTH_RESUME", (payload, events) -> Protocol.object());
+        router.register("CHAT_LIST", (payload, events) -> {
+            var response = Protocol.object();
+            response.putArray("conversations").addObject()
+                    .put("conversationId", 7).put("peerId", 23).put("username", "bob");
+            return response;
+        });
+        router.register("CHAT_HISTORY", (payload, events) -> {
+            var response = Protocol.object();
+            response.putArray("messages");
+            return response;
+        });
+        router.register("FRIEND_PROFILE_GET", (payload, events) -> {
+            requestedFriend.complete(payload.path("friendId").asLong());
+            return Protocol.object().put("username", "bob").put("fullName", "Bob")
+                    .put("email", "bob@example.test").put("gender", "OTHER");
+        });
+
+        var loader = UserNavigator.createLoader(UserRoute.CHAT.getFxmlPath());
+        var session = UserSession.instance();
+        var owner = new AtomicReference<Stage>();
+        var popup = new AtomicReference<Stage>();
+        Duration timeout = Duration.ofSeconds(5);
+        try (var listener = new ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"));
+             var server = new ChatServer(listener, router)) {
+            var serving = CompletableFuture.runAsync(() -> {
+                try { server.serve(); }
+                catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+            });
+            try {
+                int port = listener.getLocalPort();
+                var wire = new ChatClient("127.0.0.1", port, timeout);
+                onFxThread(() -> {
+                    session.set(new AuthResult("test", 2, "alice", "Alice", "USER"));
+                    session.attach(new HeartbeatTask(wire, "127.0.0.1", port, "test", timeout, 60));
+                    Stage stage = new Stage();
+                    owner.set(stage);
+                    stage.setScene(new Scene(loader.load(), 1100, 720));
+                    stage.show();
+                });
+
+                var conversations = (ListView<?>) loader.getNamespace().get("conversationList");
+                var composer = (TextField) loader.getNamespace().get("messageInput");
+                awaitFx(() -> conversations.getItems().size() == 1);
+                onFxThread(() -> {
+                    conversations.getSelectionModel().select(0);
+                    composer.setText("Bản nháp");
+                    ((Button) loader.getNamespace().get("viewProfileButton")).fire();
+                    popup.set(Window.getWindows().stream()
+                            .filter(Stage.class::isInstance).map(Stage.class::cast)
+                            .filter(stage -> stage.getOwner() == owner.get()).findFirst().orElseThrow());
+                    assertEquals(Modality.WINDOW_MODAL, popup.get().getModality());
+                });
+                assertEquals(23L, requestedFriend.get(5, TimeUnit.SECONDS));
+                awaitFx(() -> popup.get().getScene().lookup("#displayNameLabel") instanceof Label name
+                        && "Bob".equals(name.getText()));
+                onFxThread(() -> {
+                    assertFalse(popup.get().getScene().lookup("#profileNavigation").isVisible());
+                    assertFalse(popup.get().getScene().lookup("#profileEditActions").isVisible());
+                    popup.get().close();
+                    assertSame(loader.getRoot(), owner.get().getScene().getRoot());
+                    assertEquals(0, conversations.getSelectionModel().getSelectedIndex());
+                    assertEquals("Bản nháp", composer.getText());
+                });
+            } finally {
+                onFxThread(() -> {
+                    if (loader.getController() instanceof ChatController chat) chat.close();
+                    if (owner.get() != null) owner.get().close();
+                    session.clear();
+                });
+                server.close();
+                serving.get(5, TimeUnit.SECONDS);
+            }
+        }
     }
 
     @Test
