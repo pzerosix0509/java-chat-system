@@ -72,7 +72,9 @@ def fingerprint(database):
 
 def legacy_rows(database, *, before_migrations=False):
     rows = fingerprint(database)
-    for table, added in [('users', ['public_key', 'public_key_algorithm']),
+    # Compare only the columns present in the legacy row shape.
+    for table, added in [('users', ['public_key', 'public_key_algorithm',
+                                   'moderation_reason', 'locked_until']),
                          ('user_sessions', ['login_role']),
                          ('messages', ['client_message_id']),
                          ('direct_conversations', ['conversation_type']),
@@ -235,7 +237,17 @@ try:
     psql(legacy, sql='ALTER TABLE llm_usage_logs DROP COLUMN conversation_id, DROP COLUMN source_message_id, DROP COLUMN error_message')
     apply_migrations(legacy)
     record('TC-DATA-011 legacy migrations reach current schema', lambda: assert_equal(catalog(legacy), catalog(fresh)))
-    record('TC-DATA-012 all legacy rows survive', lambda: assert_equal(legacy_rows(legacy), legacy_before))
+    record('TC-DATA-012 all legacy rows survive', lambda: (
+        assert_equal(legacy_rows(legacy), legacy_before),
+        assert_equal(psql(legacy, sql='''
+            SELECT count(*) FROM users
+            WHERE moderation_reason IS NOT NULL OR locked_until IS NOT NULL
+        '''), '0')))
+    # Verify replay preserves the new columns after ADMIN-01 has populated them.
+    psql(legacy, sql='''
+        UPDATE users SET moderation_reason='Fixture moderation reason',
+            locked_until='2030-01-01T00:00:00Z' WHERE username='demo_locked'
+    ''')
     snapshot = fingerprint(legacy)
     apply_migrations(legacy)
     record('TC-DATA-013 migration replay preserves data/catalog', lambda: (
