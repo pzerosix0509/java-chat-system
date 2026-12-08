@@ -55,7 +55,11 @@ public final class DirectMessageHandler {
                 return Protocol.object().put("ok",true);
             }
             if (type.equals("CHAT_SEND")) {
-                var sent = service.send(actor, session, conversation, text(payload, "clientMessageId"), text(payload, "text"));
+                var sent = payload.has("ciphertext")
+                        ? service.sendEncrypted(actor,session,conversation,text(payload,"clientMessageId"),
+                            GroupKeyHandler.bytes(payload,"ciphertext",16016),GroupKeyHandler.bytes(payload,"nonce",12),
+                            text(payload,"algorithm"),Math.toIntExact(positive(payload,"keyVersion")))
+                        : service.send(actor, session, conversation, text(payload, "clientMessageId"), text(payload, "text"));
                 // inTransaction has committed before either ACK or best-effort notification.
                 sessions.chatMessage(sent.recipients(), sent.message(), service);
                 return packet(sent.message());
@@ -66,7 +70,7 @@ public final class DirectMessageHandler {
             return pagePacket(page, forward);
         } catch (MessageDao.Rejected failure) {
             throw new Protocol.Failure(failure.code, "Không thể truy cập hội thoại hoặc yêu cầu bị xung đột.");
-        } catch (IllegalArgumentException failure) {
+        } catch (IllegalArgumentException | ArithmeticException failure) {
             throw new Protocol.Failure("VALIDATION", "Nội dung hoặc phân trang không hợp lệ (tin tối đa 4000 ký tự).");
         } catch (SQLException failure) {
             LoggerFactory.getLogger(DirectMessageHandler.class).error("Direct chat failed (SQLSTATE {})", failure.getSQLState());
@@ -100,9 +104,12 @@ public final class DirectMessageHandler {
     }
 
     static ObjectNode packet(MessageDao.Row row) {
-        return Protocol.object().put("messageId", row.messageId()).put("conversationId", row.conversationId())
+        var result = Protocol.object().put("messageId", row.messageId()).put("conversationId", row.conversationId())
                 .put("senderId", row.senderId()).put("clientMessageId", row.clientMessageId())
-                .put("text", row.text()).put("createdAt", row.createdAt().toString());
+                .put("createdAt", row.createdAt().toString());
+        if(row.ciphertext()!=null)return result.put("ciphertext",java.util.Base64.getEncoder().encodeToString(row.ciphertext()))
+                .put("nonce",java.util.Base64.getEncoder().encodeToString(row.nonce())).put("algorithm",row.algorithm()).put("keyVersion",row.keyVersion());
+        return result.put("text",row.text());
     }
 
     static long positive(ObjectNode payload, String field) throws Protocol.Failure {

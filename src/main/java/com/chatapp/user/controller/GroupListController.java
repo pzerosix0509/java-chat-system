@@ -84,6 +84,8 @@ public final class GroupListController implements AutoCloseable {
         loadGroups();
     }
 
+    @FXML private void handleKeys() { com.chatapp.user.chat.CryptoUi.setup(statusLabel); }
+    @FXML private void handleBackup() { com.chatapp.user.chat.CryptoUi.backup(statusLabel); }
     @FXML private void handleRefresh() { loadGroups(); }
     @FXML private void handleCreate() { navigation.accept(UserRoute.CREATE_GROUP); }
     @FXML private void handleOpenChat() {

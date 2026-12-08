@@ -59,3 +59,6 @@ CREATE TABLE IF NOT EXISTS conversation_clear_markers (
     PRIMARY KEY (conversation_id, user_id),
     CONSTRAINT fk_clear_member FOREIGN KEY (conversation_id, user_id) REFERENCES conversation_members(conversation_id, user_id) ON DELETE RESTRICT ON UPDATE RESTRICT
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_group_nonce ON messages(conversation_id,key_version,nonce)
+ WHERE encryption_algorithm='AES-256-GCM-V1';

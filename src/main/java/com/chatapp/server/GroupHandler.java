@@ -43,11 +43,14 @@ public final class GroupHandler {
         List<String> usernames = new ArrayList<>();
         values.forEach(value -> { if (value.isTextual()) usernames.add(value.textValue()); });
         try {
-            long id = groups.create(userId, name, usernames);
+            if(payload.has("encrypted") && !payload.path("encrypted").isBoolean())throw new IllegalArgumentException("encrypted must be boolean");
+            long id = groups.create(userId, name, usernames, payload.path("encrypted").asBoolean(false));
             sessions.groupChanged(id, "CREATED", userId);
             return Protocol.object().put("conversationId", id).put("groupName", name.strip());
         } catch (IllegalArgumentException failure) {
             throw new Protocol.Failure("VALIDATION", message(failure, "Không thể tạo nhóm."));
+        } catch (com.chatapp.user.repository.MessageDao.Rejected failure) {
+            throw new Protocol.Failure(failure.code,"Thành viên cần thiết lập khóa mã hóa trước khi tham gia nhóm mã hóa.");
         } catch (SQLException failure) {
             throw databaseFailure("Group create", failure);
         }
@@ -105,6 +108,7 @@ public final class GroupHandler {
             sessions.groupChanged(conversationId, action.name(), memberId);
             return Protocol.object().put("conversationId", conversationId).put("userId", memberId);
         } catch (IllegalArgumentException failure) { throw new Protocol.Failure("FORBIDDEN", message(failure, "Không thể cập nhật thành viên.")); }
+        catch (com.chatapp.user.repository.MessageDao.Rejected failure) { throw new Protocol.Failure(failure.code,"Thành viên cần thiết lập khóa mã hóa."); }
         catch (SQLException failure) { throw databaseFailure("Group membership change", failure); }
     }
 

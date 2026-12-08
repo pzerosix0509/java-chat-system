@@ -24,6 +24,18 @@ public final class GroupService {
         return database.inTransaction(connection -> groups.create(connection, creatorId, name, usernames));
     }
 
+    public long create(long creatorId, String name, List<String> usernames, boolean encrypted) throws SQLException {
+        if (!encrypted) return create(creatorId,name,usernames);
+        return database.inTransaction(c -> {
+            long id=groups.create(c,creatorId,name,usernames);
+            for(long member:new com.chatapp.user.repository.MessageDao().activeGroupMembers(c,id)) {
+                if(!GroupKeyService.publicIdentity(c,member).hasNonNull("publicKey"))throw new com.chatapp.user.repository.MessageDao.Rejected("KEY_REQUIRED");
+            }
+            try(var q=c.prepareStatement("UPDATE chat_groups SET encryption_enabled=TRUE,rotation_pending=TRUE WHERE conversation_id=?")){q.setLong(1,id);q.executeUpdate();}
+            return id;
+        });
+    }
+
     public List<GroupDao.GroupRow> list(long userId) throws SQLException {
         try (var connection = database.getConnection()) { return groups.list(connection, userId); }
     }
@@ -37,7 +49,10 @@ public final class GroupService {
     }
 
     public void addMember(long actorId, long conversationId, long memberId) throws SQLException {
-        database.inTransaction(connection -> { groups.addMember(connection, actorId, conversationId, memberId); return null; });
+        database.inTransaction(connection -> { groups.addMember(connection, actorId, conversationId, memberId);
+            if(GroupKeyService.lock(connection,conversationId).encrypted() && !GroupKeyService.publicIdentity(connection,memberId).hasNonNull("publicKey"))
+                throw new com.chatapp.user.repository.MessageDao.Rejected("KEY_REQUIRED");
+            GroupKeyService.membershipChanged(connection,conversationId); return null; });
     }
 
     public long activeUserId(String username) throws SQLException {
@@ -49,10 +64,10 @@ public final class GroupService {
     }
 
     public void remove(long actorId, long conversationId, long memberId) throws SQLException {
-        database.inTransaction(connection -> { groups.remove(connection, actorId, conversationId, memberId); return null; });
+        database.inTransaction(connection -> { groups.remove(connection, actorId, conversationId, memberId); GroupKeyService.membershipChanged(connection,conversationId); return null; });
     }
 
     public void leave(long userId, long conversationId) throws SQLException {
-        database.inTransaction(connection -> { groups.leave(connection, userId, conversationId); return null; });
+        database.inTransaction(connection -> { groups.leave(connection, userId, conversationId); GroupKeyService.membershipChanged(connection,conversationId); return null; });
     }
 }

@@ -91,3 +91,7 @@ Tại thư mục gốc, dùng JDK 21 kèm keytool:
 | Vào lại rồi xin envelope v2, tráo backup, nonce sau restart, hỏng staging | Từ chối quyền v2; kho local nguyên vẹn khi backup sai; nonce không lặp; staging dở không kích hoạt version | Review matrix với Hiếu/Văn; acceptance ở #23 |
 
 Kiểm thử trên dùng vật liệu khóa sinh mới trong thư mục tạm, không dùng tài khoản hay private key thật. Evidence chạy local ở target/surefire-reports; ca QA độc lập TC-QASEC01-001 thuộc [Test Plan](../testing/qa-00-test-plan.md). Review của Văn/Hiếu, PR, CI từ xa và xác nhận QA chờ sau khi chủ dự án duyệt bản local.
+
+## Hợp đồng triển khai SEC-02
+
+Bản triển khai dùng phương án trạng thái chuyển tiếp và staging nhiều batch (40 envelope/batch). Membership được commit cùng rotation_pending; commit khóa so sánh keyVersion và membershipRevision, rồi phát GROUP_CHANGED/KEY_CHANGED qua luồng đồng bộ của #22. Xem [giao thức, migration và test SEC-02](../testing/sec-02.md) cho tên trường và packet thực tế thay cho ví dụ đề xuất phía trên.

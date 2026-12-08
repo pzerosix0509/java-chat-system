@@ -37,10 +37,17 @@ public final class ChatClientChatGateway implements ChatGateway {
     private final AtomicBoolean closed = new AtomicBoolean();
     private final List<Consumer<ChatMessageView>> listeners = new CopyOnWriteArrayList<>();
     private final HeartbeatTask transport;
+    private final boolean encrypted;
+    private final GroupCryptoClient crypto;
     private AutoCloseable subscription;
     private boolean eventBridgeRequested;
 
     public ChatClientChatGateway() {
+        this(false,UserSession.instance().crypto());
+    }
+
+    public ChatClientChatGateway(boolean encrypted,GroupCryptoClient crypto) {
+        this.encrypted=encrypted;this.crypto=crypto;
         transport = UserSession.instance().transport();
     }
 
@@ -48,6 +55,11 @@ public final class ChatClientChatGateway implements ChatGateway {
     public CompletableFuture<SendAck> send(
         String clientMessageId, long conversationId, String text
     ) {
+        if(encrypted) {
+            if(crypto==null)return CompletableFuture.failedFuture(new IllegalStateException("Cần mở khóa danh tính."));
+            return crypto.encrypt(conversationId,clientMessageId,text).thenCompose(p -> exchange(SEND_TYPE,p))
+                .thenApply(response -> parseAck(response,clientMessageId,text));
+        }
         ObjectNode payload = MAPPER.createObjectNode();
         payload.put("conversationId", conversationId);
         payload.put("clientMessageId", clientMessageId);
@@ -69,14 +81,14 @@ public final class ChatClientChatGateway implements ChatGateway {
         }
         payload.put("limit", limit);
         return exchange(HISTORY_TYPE, payload)
-            .thenApply(response -> parseHistory(response, conversationId));
+            .thenCompose(response -> decodeHistory(response, conversationId));
     }
 
     @Override
     public CompletableFuture<List<ChatMessageView>> sync(long conversationId, Long afterMessageId, int limit) {
         var payload = Protocol.object().put("conversationId", conversationId).put("limit", limit);
         if (afterMessageId != null) payload.put("afterMessageId", afterMessageId);
-        return exchange("CHAT_SYNC", payload).thenApply(response -> parseHistory(response, conversationId));
+        return exchange("CHAT_SYNC", payload).thenCompose(response -> decodeHistory(response, conversationId));
     }
 
     @Override
@@ -117,8 +129,9 @@ public final class ChatClientChatGateway implements ChatGateway {
         eventBridgeRequested = true;
         if (transport != null) subscription = transport.onEvent(event -> {
             if (MESSAGE_EVENT.equals(event.path("event").asText())) {
-                var message = parseMessage(event.path("payload"), 0L);
-                listeners.forEach(listener -> listener.accept(message));
+                decodeMessage(event.path("payload"),0L).thenAccept(message -> {
+                    if(!closed.get())listeners.forEach(listener -> listener.accept(message));
+                });
             }
         });
     }
@@ -151,6 +164,29 @@ public final class ChatClientChatGateway implements ChatGateway {
             if (failure != null) throw new IllegalStateException(failureMessage(failure));
             return response;
         });
+    }
+
+    private CompletableFuture<List<ChatMessageView>> decodeHistory(JsonNode response,long conversation) {
+        var rows=response.path("result").path("messages");
+        if(!rows.isArray())return CompletableFuture.failedFuture(new IllegalStateException("Lịch sử không hợp lệ."));
+        var jobs=new ArrayList<CompletableFuture<ChatMessageView>>();
+        rows.forEach(row -> jobs.add(decodeMessage(row,conversation)));
+        return CompletableFuture.allOf(jobs.toArray(CompletableFuture[]::new)).thenApply(ignored -> jobs.stream().map(CompletableFuture::join).toList());
+    }
+    private CompletableFuture<ChatMessageView> decodeMessage(JsonNode row,long conversation) {
+        var node=row.has("message")?row.path("message"):row;
+        if(!node.hasNonNull("ciphertext")) {
+            if(encrypted)return CompletableFuture.completedFuture(unreadable(node,conversation));
+            return CompletableFuture.completedFuture(parseMessage(node,conversation));
+        }
+        if(crypto==null)return CompletableFuture.completedFuture(unreadable(node,conversation));
+        return crypto.decrypt(node).thenApply(plain -> parseMessage(plain,conversation))
+            .exceptionally(error -> unreadable(node,conversation));
+    }
+    private static ChatMessageView unreadable(JsonNode node,long conversation) {
+        var safe=(ObjectNode)node.deepCopy();safe.remove("ciphertext");
+        safe.put("text","[Không thể giải mã hoặc xác thực tin nhắn. Kiểm tra khóa danh tính.]");
+        return parseMessage(safe,conversation);
     }
 
     static String failureMessage(Throwable failure) {
@@ -191,6 +227,7 @@ public final class ChatClientChatGateway implements ChatGateway {
 
     static ChatMessageView parseMessage(JsonNode node, long fallbackConversationId) {
         JsonNode message = node.has("message") ? node.path("message") : node;
+        if(message.hasNonNull("ciphertext"))return unreadable(message,fallbackConversationId);
         long conversationId = message.hasNonNull("conversationId")
             ? message.path("conversationId").asLong(fallbackConversationId)
             : fallbackConversationId;

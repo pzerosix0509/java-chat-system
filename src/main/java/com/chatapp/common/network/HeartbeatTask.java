@@ -42,6 +42,11 @@ public final class HeartbeatTask implements AutoCloseable {
         schedule(0);
     }
 
+    public String identityScope() {
+        try { return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest((host+":"+port).getBytes(java.nio.charset.StandardCharsets.UTF_8))); }
+        catch(java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
+
     private void subscribe(ChatClient client) {
         client.onEvent(packet -> enqueue(() -> {
             if (client != socket) return;

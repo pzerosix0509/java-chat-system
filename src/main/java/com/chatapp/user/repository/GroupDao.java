@@ -133,12 +133,13 @@ public final class GroupDao {
                 INSERT INTO conversation_members (conversation_id, user_id, member_role, added_by)
                 VALUES (?, ?, 'MEMBER', ?)
                 ON CONFLICT (conversation_id, user_id) DO UPDATE
-                  SET left_at = NULL, added_by = EXCLUDED.added_by
+                  SET left_at = NULL, member_role = 'MEMBER', added_by = EXCLUDED.added_by
+                  WHERE conversation_members.left_at IS NOT NULL
                 """)) {
             statement.setLong(1, conversationId);
             statement.setLong(2, userId);
             statement.setLong(3, actorId);
-            statement.executeUpdate();
+            if (statement.executeUpdate()!=1) throw new IllegalArgumentException("already a member");
         }
     }
 
@@ -211,6 +212,7 @@ public final class GroupDao {
     }
 
     private static void requireMember(Connection connection, long userId, long conversationId) throws SQLException {
+        com.chatapp.server.GroupKeyService.lock(connection, conversationId);
         try (var statement = connection.prepareStatement("""
                 SELECT 1 FROM conversation_members
                  WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL
