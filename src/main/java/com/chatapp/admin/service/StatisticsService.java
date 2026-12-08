@@ -1,81 +1,79 @@
 package com.chatapp.admin.service;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.function.Function;
 
-import com.chatapp.admin.dto.ActivityStatRow;
+import com.chatapp.common.network.DomainRequest;
+import com.chatapp.common.network.HeartbeatTask;
+import com.chatapp.common.network.Protocol;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
 import com.chatapp.admin.dto.FriendStatRow;
 import com.chatapp.admin.dto.RegistrationStatRow;
 import com.chatapp.admin.dto.UserRow;
 
 public final class StatisticsService {
 
-    private static final StatisticsService INSTANCE =
-        new StatisticsService();
+    private final HeartbeatTask transport;
 
-    private final UserManagementService userService =
-        UserManagementService.getInstance();
-
-    private StatisticsService() {
+    public StatisticsService(HeartbeatTask transport) {
+        this.transport = transport;
     }
 
-    public static StatisticsService getInstance() {
-        return INSTANCE;
+    public CompletableFuture<List<RegistrationStatRow>> registrations(String keyword, LocalDate from, LocalDate to,
+                                                                       String sortBy, String direction) {
+        var payload = filters(keyword, sortBy, direction);
+        if (from != null) payload.put("from", from.toString());
+        if (to != null) payload.put("to", to.toString());
+        return page(DomainRequest.ADMIN_LIST_NEW_USERS, payload, row -> {
+            var user = user(row);
+            return new RegistrationStatRow(user, user.getCreatedAt());
+        }, new ArrayList<>());
     }
 
-    public List<RegistrationStatRow> getRegistrationStats() {
-        List<UserRow> users = userService.getUsers();
-        int[] daysSinceActivity = {0, 1, 2, 4, 7, 11, 18};
-        List<RegistrationStatRow> result = new ArrayList<>();
-
-        for (int index = 0; index < users.size(); index++) {
-            UserRow user = users.get(index);
-            result.add(new RegistrationStatRow(
-                user,
-                user.getCreatedAt(),
-                LocalDateTime.of(2026, 11, 22, 10, 30)
-                    .minusDays(daysSinceActivity[index % daysSinceActivity.length])
-                    .minusMinutes(index * 17L)
-            ));
-        }
-        return List.copyOf(result);
+    public CompletableFuture<List<FriendStatRow>> friends(String keyword, String comparison, Long count,
+                                                           String sortBy, String direction) {
+        var payload = filters(keyword, sortBy, direction);
+        if (count != null) payload.put("comparison", comparison).put("count", count);
+        return page(DomainRequest.ADMIN_LIST_FRIEND_COUNTS, payload, row -> new FriendStatRow(user(row),
+            row.path("direct_friends_count").asLong(), row.path("friends_of_friends_count").asLong(),
+            row.path("network_size_including_friends_of_friends").asLong()), new ArrayList<>());
     }
 
-    public List<FriendStatRow> getFriendStats() {
-        int[] direct = {24, 18, 31, 12, 42, 28, 9};
-        int[] secondDegree = {81, 67, 95, 43, 126, 74, 32};
-        List<UserRow> users = userService.getUsers();
-        List<FriendStatRow> result = new ArrayList<>();
-
-        for (int index = 0; index < users.size(); index++) {
-            result.add(new FriendStatRow(
-                users.get(index),
-                direct[index % direct.length],
-                secondDegree[index % secondDegree.length]
-            ));
-        }
-        return List.copyOf(result);
+    private static ObjectNode filters(String keyword, String sortBy, String direction) {
+        return Protocol.object().put("keyword", keyword).put("sortBy", sortBy).put("direction", direction);
     }
 
-    public List<ActivityStatRow> getActivityStats() {
-        int[] opens = {38, 31, 22, 19, 45, 27, 12};
-        int[] people = {16, 12, 8, 7, 21, 10, 4};
-        int[] groups = {6, 4, 3, 5, 8, 2, 1};
-        int[] minutesAgo = {5, 12, 35, 60, 120, 1_440, 4_320};
-        List<UserRow> users = userService.getUsers();
-        List<ActivityStatRow> result = new ArrayList<>();
-
-        for (int index = 0; index < users.size(); index++) {
-            result.add(new ActivityStatRow(
-                users.get(index),
-                opens[index % opens.length],
-                people[index % people.length],
-                groups[index % groups.length],
-                LocalDateTime.of(2026, 11, 22, 15, 0)
-                    .minusMinutes(minutesAgo[index % minutesAgo.length])
-            ));
-        }
-        return List.copyOf(result);
+    private <T> CompletableFuture<List<T>> page(DomainRequest type, ObjectNode filters,
+                                                 Function<JsonNode, T> read, List<T> items) {
+        return transport.request(type.name(), filters.deepCopy().put("offset", items.size())).thenCompose(packet -> {
+            var result = packet.path("result");
+            result.path("items").forEach(row -> items.add(read.apply(row)));
+            return result.path("hasNext").asBoolean() ? page(type, filters, read, items)
+                : CompletableFuture.completedFuture(List.copyOf(items));
+        });
     }
+
+    private static UserRow user(JsonNode row) {
+        var timestamp = OffsetDateTime.parse(row.path("created_at").asText())
+            .withOffsetSameInstant(ZoneOffset.ofHours(7)).toLocalDateTime();
+        return new UserRow(row.path("user_id").asLong(), row.path("username").asText(),
+            row.path("full_name").asText(), null, null, null, row.path("email").asText(),
+            timestamp, UserRow.Status.valueOf(row.path("status").asText()));
+    }
+
+    public static String errorMessage(Throwable failure) {
+        while (failure instanceof CompletionException && failure.getCause() != null) failure = failure.getCause();
+        return failure instanceof Protocol.Failure ? failure.getMessage()
+            : "Không thể tải thống kê. Kiểm tra kết nối và bấm Áp dụng để thử lại.";
+    }
+
 }

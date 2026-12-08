@@ -5,12 +5,10 @@ import java.util.Objects;
 
 public record RegistrationStatRow(
     UserRow user,
-    LocalDateTime registeredAt,
-    LocalDateTime lastActivityAt
+    LocalDateTime registeredAt
 ) {
     public RegistrationStatRow {
         Objects.requireNonNull(user, "user");
         Objects.requireNonNull(registeredAt, "registeredAt");
-        Objects.requireNonNull(lastActivityAt, "lastActivityAt");
     }
 }

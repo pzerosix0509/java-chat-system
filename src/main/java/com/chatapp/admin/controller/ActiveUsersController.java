@@ -3,6 +3,7 @@ package com.chatapp.admin.controller;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -10,7 +11,7 @@ import java.util.Locale;
 import com.chatapp.admin.component.SortableTableView;
 import com.chatapp.admin.dto.ActivityStatRow;
 import com.chatapp.admin.dto.UserRow;
-import com.chatapp.admin.service.StatisticsService;
+import com.chatapp.admin.service.UserManagementService;
 
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.collections.FXCollections;
@@ -51,13 +52,11 @@ public class ActiveUsersController {
     @FXML private TableColumn<ActivityStatRow, Integer> groupsColumn;
     @FXML private TableColumn<ActivityStatRow, LocalDateTime> lastActivityColumn;
 
-    private final StatisticsService statisticsService =
-        StatisticsService.getInstance();
     private List<ActivityStatRow> sourceRows;
 
     @FXML
     private void initialize() {
-        sourceRows = statisticsService.getActivityStats();
+        sourceRows = previewActivity();
         metricFilter.setItems(FXCollections.observableArrayList(
             METRIC_OPENS, METRIC_PEOPLE, METRIC_GROUPS
         ));
@@ -68,6 +67,28 @@ public class ActiveUsersController {
         comparisonFilter.setValue(GREATER_THAN);
         configureColumns();
         applyFilters();
+    }
+
+    // Keep the existing A8 preview isolated from the database-backed ADMIN-04 screens.
+    private List<ActivityStatRow> previewActivity() {
+        int[] opens = {38, 31, 22, 19, 45, 27, 12};
+        int[] people = {16, 12, 8, 7, 21, 10, 4};
+        int[] groups = {6, 4, 3, 5, 8, 2, 1};
+        int[] minutesAgo = {5, 12, 35, 60, 120, 1_440, 4_320};
+        List<UserRow> users = UserManagementService.getInstance().getUsers();
+        List<ActivityStatRow> result = new ArrayList<>();
+
+        for (int index = 0; index < users.size(); index++) {
+            result.add(new ActivityStatRow(
+                users.get(index),
+                opens[index % opens.length],
+                people[index % people.length],
+                groups[index % groups.length],
+                LocalDateTime.of(2026, 11, 22, 15, 0)
+                    .minusMinutes(minutesAgo[index % minutesAgo.length])
+            ));
+        }
+        return List.copyOf(result);
     }
 
     private void configureColumns() {

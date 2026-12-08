@@ -438,6 +438,21 @@ class JavaFxBootstrapIT {
         });
     }
 
+    @Test
+    void adminStatisticsScreensKeepFilterIconsAndRealDataColumns() throws Exception {
+        onFxThread(() -> {
+            for (String view : List.of("new_users", "friend_counts")) {
+                var loader = new FXMLLoader(AdminApp.class.getResource("/fxml/admin/" + view + ".fxml"));
+                Parent root = loader.load();
+                assertTrue(root.lookupAll(".button").stream().anyMatch(node ->
+                    node instanceof Button button && "Áp dụng".equals(button.getText())
+                        && button.getGraphic() instanceof org.kordamp.ikonli.javafx.FontIcon icon
+                        && "fas-filter".equals(icon.getIconLiteral())));
+                assertFalse(loader.getNamespace().containsKey("activityColumn"));
+            }
+        });
+    }
+
     private static void onFxThread(ThrowingRunnable action) throws Exception {
         CompletableFuture<Void> result = new CompletableFuture<>();
         Platform.runLater(() -> {

@@ -2,16 +2,13 @@ package com.chatapp.admin.controller;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Locale;
-import java.util.function.Predicate;
 
 import com.chatapp.admin.component.SortableTableView;
 import com.chatapp.admin.dto.RegistrationStatRow;
 import com.chatapp.admin.dto.UserRow;
 import com.chatapp.admin.service.StatisticsService;
 
+import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
@@ -45,16 +42,13 @@ public class NewUsersController {
     @FXML private TableColumn<RegistrationStatRow, UserRow> userColumn;
     @FXML private TableColumn<RegistrationStatRow, String> emailColumn;
     @FXML private TableColumn<RegistrationStatRow, Object> createdAtColumn;
-    @FXML private TableColumn<RegistrationStatRow, Object> activityColumn;
     @FXML private TableColumn<RegistrationStatRow, UserRow.Status> statusColumn;
 
-    private final StatisticsService statisticsService =
-        StatisticsService.getInstance();
-    private List<RegistrationStatRow> sourceRows;
+    private StatisticsService statisticsService;
+    private int generation;
 
     @FXML
     private void initialize() {
-        sourceRows = statisticsService.getRegistrationStats();
         sortFieldFilter.setItems(FXCollections.observableArrayList(
             SORT_CREATED, SORT_NAME
         ));
@@ -64,6 +58,10 @@ public class NewUsersController {
         sortFieldFilter.setValue(SORT_CREATED);
         sortDirectionFilter.setValue(DESCENDING);
         configureColumns();
+    }
+
+    public void load(StatisticsService service) {
+        statisticsService = service;
         applyFilters();
     }
 
@@ -79,10 +77,6 @@ public class NewUsersController {
             new ReadOnlyObjectWrapper<>(cell.getValue().registeredAt())
         );
         createdAtColumn.setCellFactory(column -> formattedDateCell());
-        activityColumn.setCellValueFactory(cell ->
-            new ReadOnlyObjectWrapper<>(cell.getValue().lastActivityAt())
-        );
-        activityColumn.setCellFactory(column -> formattedDateCell());
         statusColumn.setCellValueFactory(cell ->
             new ReadOnlyObjectWrapper<>(cell.getValue().user().getStatus())
         );
@@ -97,37 +91,27 @@ public class NewUsersController {
             showWarning("Ngày bắt đầu không được sau ngày kết thúc.");
             return;
         }
+        if (statisticsService == null) return;
         hideWarning();
-
-        String keyword = normalize(keywordField.getText());
-        Predicate<RegistrationStatRow> matches = row -> {
-            LocalDate createdDate = row.registeredAt().toLocalDate();
-            boolean matchesKeyword = keyword.isBlank()
-                || normalize(row.user().getFullName()).contains(keyword)
-                || normalize(row.user().getUsername()).contains(keyword)
-                || normalize(row.user().getEmail()).contains(keyword);
-            boolean matchesFrom = from == null || !createdDate.isBefore(from);
-            boolean matchesTo = to == null || !createdDate.isAfter(to);
-            return matchesKeyword && matchesFrom && matchesTo;
-        };
-
-        Comparator<RegistrationStatRow> comparator =
-            SORT_NAME.equals(sortFieldFilter.getValue())
-                ? Comparator.comparing(
-                    row -> normalize(row.user().getFullName())
-                )
-                : Comparator.comparing(RegistrationStatRow::registeredAt);
-        if (DESCENDING.equals(sortDirectionFilter.getValue())) {
-            comparator = comparator.reversed();
-        }
-
-        List<RegistrationStatRow> filtered = sourceRows.stream()
-            .filter(matches)
-            .sorted(comparator)
-            .toList();
-        newUsersTable.setItems(FXCollections.observableArrayList(filtered));
-        resultCountLabel.setText("Hiển thị " + filtered.size()
-            + " người dùng đăng ký mới");
+        int version = ++generation;
+        newUsersTable.getItems().clear();
+        newUsersTable.setPlaceholder(new Label("Đang tải người dùng…"));
+        resultCountLabel.setText("");
+        statisticsService.registrations(keywordField.getText().strip(), from, to,
+            SORT_NAME.equals(sortFieldFilter.getValue()) ? "NAME" : "CREATED",
+            DESCENDING.equals(sortDirectionFilter.getValue()) ? "DESC" : "ASC")
+            .whenCompleteAsync((rows, error) -> {
+                if (version != generation) return;
+                if (error != null) {
+                    showWarning(StatisticsService.errorMessage(error));
+                    newUsersTable.setPlaceholder(new Label("Không tải được danh sách."));
+                    return;
+                }
+                newUsersTable.getSortOrder().clear();
+                newUsersTable.setItems(FXCollections.observableArrayList(rows));
+                newUsersTable.setPlaceholder(new Label("Không có người đăng ký phù hợp."));
+                resultCountLabel.setText("Hiển thị " + rows.size() + " người dùng đăng ký mới");
+            }, Platform::runLater);
     }
 
     @FXML
@@ -197,10 +181,6 @@ public class NewUsersController {
                 setGraphic(badge);
             }
         };
-    }
-
-    private String normalize(String value) {
-        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
     }
 
     private void showWarning(String message) {

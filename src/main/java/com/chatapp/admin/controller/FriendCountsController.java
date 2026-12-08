@@ -1,15 +1,13 @@
 package com.chatapp.admin.controller;
 
 import java.time.format.DateTimeFormatter;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Locale;
 
 import com.chatapp.admin.component.SortableTableView;
 import com.chatapp.admin.dto.FriendStatRow;
 import com.chatapp.admin.dto.UserRow;
 import com.chatapp.admin.service.StatisticsService;
 
+import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
@@ -45,17 +43,15 @@ public class FriendCountsController {
     @FXML private SortableTableView<FriendStatRow> friendCountsTable;
     @FXML private TableColumn<FriendStatRow, UserRow> userColumn;
     @FXML private TableColumn<FriendStatRow, Object> createdAtColumn;
-    @FXML private TableColumn<FriendStatRow, Integer> directColumn;
-    @FXML private TableColumn<FriendStatRow, Integer> secondDegreeColumn;
-    @FXML private TableColumn<FriendStatRow, Integer> totalColumn;
+    @FXML private TableColumn<FriendStatRow, Long> directColumn;
+    @FXML private TableColumn<FriendStatRow, Long> secondDegreeColumn;
+    @FXML private TableColumn<FriendStatRow, Long> totalColumn;
 
-    private final StatisticsService statisticsService =
-        StatisticsService.getInstance();
-    private List<FriendStatRow> sourceRows;
+    private StatisticsService statisticsService;
+    private int generation;
 
     @FXML
     private void initialize() {
-        sourceRows = statisticsService.getFriendStats();
         comparisonFilter.setItems(FXCollections.observableArrayList(
             EQUAL, LESS_THAN, GREATER_THAN
         ));
@@ -69,6 +65,10 @@ public class FriendCountsController {
         sortFieldFilter.setValue(SORT_NAME);
         sortDirectionFilter.setValue(ASCENDING);
         configureColumns();
+    }
+
+    public void load(StatisticsService service) {
+        statisticsService = service;
         applyFilters();
     }
 
@@ -104,45 +104,41 @@ public class FriendCountsController {
 
     @FXML
     private void applyFilters() {
-        Integer target = parseTargetValue();
+        Long target = parseTargetValue();
         if (!directFriendValueField.getText().isBlank() && target == null) {
             showWarning("Số bạn trực tiếp phải là số nguyên không âm.");
             return;
         }
+        if (statisticsService == null) return;
         hideWarning();
-        String keyword = normalize(keywordField.getText());
-
-        Comparator<FriendStatRow> comparator = switch (
-            sortFieldFilter.getValue()
-        ) {
-            case SORT_CREATED -> Comparator.comparing(
-                row -> row.user().getCreatedAt()
-            );
-            case SORT_DIRECT -> Comparator.comparingInt(
-                FriendStatRow::directFriends
-            );
-            default -> Comparator.comparing(
-                row -> normalize(row.user().getFullName())
-            );
+        String comparison = switch (comparisonFilter.getValue()) {
+            case EQUAL -> "EQ";
+            case LESS_THAN -> "LT";
+            default -> "GT";
         };
-        if (DESCENDING.equals(sortDirectionFilter.getValue())) {
-            comparator = comparator.reversed();
-        }
-
-        Integer finalTarget = target;
-        List<FriendStatRow> filtered = sourceRows.stream()
-            .filter(row -> keyword.isBlank()
-                || normalize(row.user().getFullName()).contains(keyword)
-                || normalize(row.user().getUsername()).contains(keyword))
-            .filter(row -> finalTarget == null
-                || compare(row.directFriends(), finalTarget))
-            .sorted(comparator)
-            .toList();
-        friendCountsTable.setItems(
-            FXCollections.observableArrayList(filtered)
-        );
-        resultCountLabel.setText("Hiển thị " + filtered.size()
-            + " người dùng");
+        String sort = switch (sortFieldFilter.getValue()) {
+            case SORT_CREATED -> "CREATED";
+            case SORT_DIRECT -> "DIRECT";
+            default -> "NAME";
+        };
+        int version = ++generation;
+        friendCountsTable.getItems().clear();
+        friendCountsTable.setPlaceholder(new Label("Đang tải thống kê…"));
+        resultCountLabel.setText("");
+        statisticsService.friends(keywordField.getText().strip(), comparison, target, sort,
+            DESCENDING.equals(sortDirectionFilter.getValue()) ? "DESC" : "ASC")
+            .whenCompleteAsync((rows, error) -> {
+                if (version != generation) return;
+                if (error != null) {
+                    showWarning(StatisticsService.errorMessage(error));
+                    friendCountsTable.setPlaceholder(new Label("Không tải được thống kê."));
+                    return;
+                }
+                friendCountsTable.getSortOrder().clear();
+                friendCountsTable.setItems(FXCollections.observableArrayList(rows));
+                friendCountsTable.setPlaceholder(new Label("Không có người dùng phù hợp."));
+                resultCountLabel.setText("Hiển thị " + rows.size() + " người dùng");
+            }, Platform::runLater);
     }
 
     @FXML
@@ -155,21 +151,13 @@ public class FriendCountsController {
         applyFilters();
     }
 
-    private boolean compare(int actual, int target) {
-        return switch (comparisonFilter.getValue()) {
-            case EQUAL -> actual == target;
-            case LESS_THAN -> actual < target;
-            default -> actual > target;
-        };
-    }
-
-    private Integer parseTargetValue() {
+    private Long parseTargetValue() {
         String text = directFriendValueField.getText().trim();
         if (text.isBlank()) {
             return null;
         }
         try {
-            int value = Integer.parseInt(text);
+            long value = Long.parseLong(text);
             return value >= 0 ? value : null;
         } catch (NumberFormatException exception) {
             return null;
@@ -201,10 +189,10 @@ public class FriendCountsController {
         };
     }
 
-    private TableCell<FriendStatRow, Integer> metricCell() {
+    private TableCell<FriendStatRow, Long> metricCell() {
         return new TableCell<>() {
             @Override
-            protected void updateItem(Integer value, boolean empty) {
+            protected void updateItem(Long value, boolean empty) {
                 super.updateItem(value, empty);
                 setText(empty || value == null ? null : value.toString());
                 setAlignment(Pos.CENTER_LEFT);
@@ -214,10 +202,6 @@ public class FriendCountsController {
                 }
             }
         };
-    }
-
-    private String normalize(String value) {
-        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
     }
 
     private void showWarning(String message) {

@@ -61,8 +61,8 @@
                 <TableColumn fx:id="userColumn" text="NGƯỜI DÙNG" prefWidth="250" />
                 <TableColumn fx:id="createdAtColumn" text="NGÀY TẠO" prefWidth="145" />
                 <TableColumn fx:id="directColumn" text="BẠN TRỰC TIẾP" prefWidth="135" />
-                <TableColumn fx:id="secondDegreeColumn" text="BẠN CẤP HAI" prefWidth="135" />
-                <TableColumn fx:id="totalColumn" text="TỔNG KẾT NỐI" prefWidth="135" />
+                <TableColumn fx:id="secondDegreeColumn" text="CHỈ CẤP HAI" prefWidth="135" />
+                <TableColumn fx:id="totalColumn" text="TỔNG BẠN VÀ BẠN CỦA BẠN" prefWidth="190" />
             </columns>
         </SortableTableView>
         <HBox alignment="CENTER_LEFT" styleClass="table-result-footer">
