@@ -10,7 +10,7 @@ import java.util.function.Consumer;
 
 /** Persistent connection. Connect on a worker thread; requests return immediately. */
 public final class ChatClient implements AutoCloseable {
-    private final Socket socket = new Socket();
+    private final Socket socket;
     private final CompletableFuture<Void> disconnected = new CompletableFuture<>();
 
     public void onDisconnect(Runnable listener) { disconnected.thenRun(listener); }
@@ -20,10 +20,10 @@ public final class ChatClient implements AutoCloseable {
     private final ExecutorService callbacks = Executors.newSingleThreadExecutor(Thread.ofVirtual().factory());
 
     public ChatClient(String host, int port, Duration connectTimeout) throws IOException {
+        socket = Transport.connect(host, port, connectTimeout);
         try {
-            socket.connect(new InetSocketAddress(host, port), Math.toIntExact(timeoutMillis(connectTimeout)));
             Thread.startVirtualThread(this::receive);
-        } catch (IOException | RuntimeException ex) {
+        } catch (RuntimeException ex) {
             close();
             throw ex;
         }

@@ -226,3 +226,9 @@ Xem chi tiết nội dung báo cáo tại [`docs/README.md`](docs/README.md).
 ## Quality gate (#41)
 
 `./mvnw -B clean verify` runs unit tests and per-class coverage gates. With isolated `CHATAPP_TEST_DB_URL`, `CHATAPP_TEST_DB_USERNAME`, `CHATAPP_TEST_DB_PASSWORD` set, the same command also runs PostgreSQL Failsafe integration tests. Use database `core01_test`, never the demo DB. See [case matrix and evidence](docs/testing/core-01-test-cases.md). QA sign-off remains tester-owned.
+
+### Rà quyền và transport trước release (#31)
+
+Xem [bảng quyền, test âm và bằng chứng SEC-03](docs/testing/sec-03.md).
+TCP plaintext chỉ chạy trên loopback. Khi chạy qua mạng, cấu hình
+[TLS có xác thực server](docs/security/sec-03-transport.md) cho cả server và client.

@@ -77,7 +77,15 @@ public final class SpamReportDao {
                  WHERE m.message_id = ?
                    AND m.sender_id = ?
                    AND m.deleted_at IS NULL
+                   AND mr.left_at IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM message_hidden_for h
+                       WHERE h.message_id=m.message_id AND h.user_id=mr.user_id)
+                   AND NOT EXISTS (SELECT 1 FROM conversation_clear_markers c
+                       WHERE c.conversation_id=m.conversation_id AND c.user_id=mr.user_id AND m.created_at<=c.cleared_at)
+                   AND (m.ciphertext IS NULL OR EXISTS (SELECT 1 FROM conversation_key_envelopes e
+                       WHERE e.conversation_id=m.conversation_id AND e.user_id=mr.user_id AND e.key_version=m.key_version))
                  LIMIT 1
+                 FOR SHARE OF mr
                 """)) {
             statement.setLong(1, reporterId);
             statement.setLong(2, reportedUserId);

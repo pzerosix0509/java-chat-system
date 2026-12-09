@@ -14,7 +14,7 @@ trên đúng build. Những mục nghiệm thu ứng dụng phụ thuộc các f
 | [REL-02 #39](https://github.com/pzerosix0509/java-chat-system/issues/39) | Văn / Hiếu | QA-04 đạt trên RC; JAR, báo cáo, video, Git và mẫu tự đánh giá sẵn | TC-QAREL-002. Giải nén gói nộp thực tế, chạy ngoài IDE, đối chiếu SHA và checklist | Bộ nộp, tự đánh giá và evidence đúng đề; đủ điều kiện đóng sprint |
 
 [SEC-03 #31](https://github.com/pzerosix0509/java-chat-system/issues/31) dùng
-TC-QARIGHTS-001 và các ca quyền liên module. [REL-01 #35](https://github.com/pzerosix0509/java-chat-system/issues/35)
+TC-QARIGHTS-001 và [ma trận SEC-03, bug và evidence chi tiết](sec-03.md). [REL-01 #35](https://github.com/pzerosix0509/java-chat-system/issues/35)
 bàn giao các JAR, cấu hình ngoài và hướng dẫn cho QA-04/REL-02.
 
 ## Trạng thái xác nhận

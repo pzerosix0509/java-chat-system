@@ -26,7 +26,7 @@ public final class GroupHandler {
 
     public void registerHandlers(MessageRouter router) {
         router.register(DomainRequest.GROUP_CREATE.name(), (payload, peer) -> create(router, payload, peer));
-        router.register(DomainRequest.GROUP_LIST.name(), (payload, peer) -> list(router.authenticatedUserId(peer)));
+        router.register(DomainRequest.GROUP_LIST.name(), (payload, peer) -> list(router, peer));
         router.register(DomainRequest.GROUP_MEMBERS.name(), (payload, peer) -> members(router, payload, peer));
         router.register(DomainRequest.GROUP_RENAME.name(), (payload, peer) -> rename(router, payload, peer));
         router.register(DomainRequest.GROUP_ADD_MEMBER.name(), (payload, peer) -> change(router, payload, peer, Action.ADD));
@@ -44,7 +44,7 @@ public final class GroupHandler {
         values.forEach(value -> { if (value.isTextual()) usernames.add(value.textValue()); });
         try {
             if(payload.has("encrypted") && !payload.path("encrypted").isBoolean())throw new IllegalArgumentException("encrypted must be boolean");
-            long id = groups.create(userId, name, usernames, payload.path("encrypted").asBoolean(false));
+            long id = groups.create(userId, sessions.boundSessionKey(userId, peer), name, usernames, payload.path("encrypted").asBoolean(false));
             sessions.groupChanged(id, "CREATED", userId);
             return Protocol.object().put("conversationId", id).put("groupName", name.strip());
         } catch (IllegalArgumentException failure) {
@@ -56,11 +56,12 @@ public final class GroupHandler {
         }
     }
 
-    private ObjectNode list(long userId) throws Protocol.Failure {
+    private ObjectNode list(MessageRouter router, MessageRouter.Events peer) throws Protocol.Failure {
+        long userId = user(router, peer);
         try {
             ObjectNode result = Protocol.object();
             var rows = result.putArray("groups");
-            groups.list(userId).forEach(group -> rows.addObject()
+            groups.list(userId, sessions.boundSessionKey(userId, peer)).forEach(group -> rows.addObject()
                     .put("conversationId", group.conversationId())
                     .put("groupName", group.groupName())
                     .put("createdAt", group.createdAt())
@@ -79,7 +80,7 @@ public final class GroupHandler {
         try {
             ObjectNode result = Protocol.object();
             var rows = result.putArray("members");
-            groups.members(userId, conversationId).forEach(member -> rows.addObject()
+            groups.members(userId, sessions.boundSessionKey(userId, peer), conversationId).forEach(member -> rows.addObject()
                     .put("userId", member.userId()).put("username", member.username())
                     .put("fullName", member.fullName()).put("role", member.role())
                     .put("joinedAt", member.joinedAt()).put("online", member.online()));
@@ -91,7 +92,7 @@ public final class GroupHandler {
 
     private ObjectNode rename(MessageRouter router, ObjectNode payload, MessageRouter.Events peer) throws Protocol.Failure {
         long userId = user(router, peer); long conversationId = positive(payload, "conversationId");
-        try { groups.rename(userId, conversationId, text(payload, "groupName")); sessions.groupChanged(conversationId, "RENAMED", userId); return Protocol.object(); }
+        try { groups.rename(userId, sessions.boundSessionKey(userId, peer), conversationId, text(payload, "groupName")); sessions.groupChanged(conversationId, "RENAMED", userId); return Protocol.object(); }
         catch (IllegalArgumentException failure) { throw new Protocol.Failure("FORBIDDEN", message(failure, "Không thể đổi tên nhóm.")); }
         catch (SQLException failure) { throw databaseFailure("Group rename", failure); }
     }
@@ -101,20 +102,20 @@ public final class GroupHandler {
         long memberId = action == Action.ADD ? memberId(payload) : positive(payload, "userId");
         try {
             switch (action) {
-                case ADD -> groups.addMember(userId, conversationId, memberId);
-                case PROMOTE -> groups.promote(userId, conversationId, memberId);
-                case REMOVE -> groups.remove(userId, conversationId, memberId);
+                case ADD -> groups.addMember(userId, sessions.boundSessionKey(userId, peer), conversationId, memberId);
+                case PROMOTE -> groups.promote(userId, sessions.boundSessionKey(userId, peer), conversationId, memberId);
+                case REMOVE -> groups.remove(userId, sessions.boundSessionKey(userId, peer), conversationId, memberId);
             }
             sessions.groupChanged(conversationId, action.name(), memberId);
             return Protocol.object().put("conversationId", conversationId).put("userId", memberId);
         } catch (IllegalArgumentException failure) { throw new Protocol.Failure("FORBIDDEN", message(failure, "Không thể cập nhật thành viên.")); }
-        catch (com.chatapp.user.repository.MessageDao.Rejected failure) { throw new Protocol.Failure(failure.code,"Thành viên cần thiết lập khóa mã hóa."); }
+        catch (com.chatapp.user.repository.MessageDao.Rejected failure) { throw databaseFailure("Group membership change", failure); }
         catch (SQLException failure) { throw databaseFailure("Group membership change", failure); }
     }
 
     private ObjectNode leave(MessageRouter router, ObjectNode payload, MessageRouter.Events peer) throws Protocol.Failure {
         long userId = user(router, peer); long conversationId = positive(payload, "conversationId");
-        try { groups.leave(userId, conversationId); sessions.groupChanged(conversationId, "LEFT", userId); return Protocol.object().put("conversationId", conversationId); }
+        try { groups.leave(userId, sessions.boundSessionKey(userId, peer), conversationId); sessions.groupChanged(conversationId, "LEFT", userId); return Protocol.object().put("conversationId", conversationId); }
         catch (IllegalArgumentException failure) { throw new Protocol.Failure("FORBIDDEN", message(failure, "Không thể rời nhóm.")); }
         catch (SQLException failure) { throw databaseFailure("Group leave", failure); }
     }
@@ -148,6 +149,8 @@ public final class GroupHandler {
     }
 
     private static Protocol.Failure databaseFailure(String operation, SQLException failure) {
+        if (failure instanceof com.chatapp.user.repository.MessageDao.Rejected denied)
+            return new Protocol.Failure(denied.code, "Group access denied.");
         LOG.error("{} failed (SQLSTATE {})", operation, failure.getSQLState());
         return new Protocol.Failure("DATABASE", "Không thể cập nhật nhóm.");
     }

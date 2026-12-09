@@ -146,26 +146,26 @@ class JavaFxBootstrapIT {
         var requestedFriend = new CompletableFuture<Long>();
         var submittedReport = new CompletableFuture<JsonNode>();
         var router = new MessageRouter();
-        router.register("HEARTBEAT", (payload, events) -> Protocol.object());
-        router.register("AUTH_RESUME", (payload, events) -> Protocol.object());
-        router.register("CHAT_LIST", (payload, events) -> {
+        com.chatapp.server.PublicTestHandlers.register(router, "HEARTBEAT", (payload, events) -> Protocol.object());
+        com.chatapp.server.PublicTestHandlers.register(router, "AUTH_RESUME", (payload, events) -> Protocol.object());
+        com.chatapp.server.PublicTestHandlers.register(router, "CHAT_LIST", (payload, events) -> {
             var response = Protocol.object();
             response.putArray("conversations").addObject()
                     .put("conversationId", 7).put("peerId", 23).put("username", "bob");
             return response;
         });
-        router.register("CHAT_HISTORY", (payload, events) -> {
+        com.chatapp.server.PublicTestHandlers.register(router, "CHAT_HISTORY", (payload, events) -> {
             var response = Protocol.object();
             response.putArray("messages").addObject().put("messageId", 1).put("conversationId", 7)
                     .put("senderId", 2).put("text", "Tin nhắn của tôi").put("createdAt", "2026-12-01T10:00:00Z");
             return response;
         });
-        router.register("FRIEND_PROFILE_GET", (payload, events) -> {
+        com.chatapp.server.PublicTestHandlers.register(router, "FRIEND_PROFILE_GET", (payload, events) -> {
             requestedFriend.complete(payload.path("friendId").asLong());
             return Protocol.object().put("username", "bob").put("fullName", "Bob")
                     .put("email", "bob@example.test").put("gender", "OTHER");
         });
-        router.register("REPORT_CREATE", (payload, events) -> {
+        com.chatapp.server.PublicTestHandlers.register(router, "REPORT_CREATE", (payload, events) -> {
             submittedReport.complete(payload);
             return Protocol.object().put("reportId", 42);
         });
@@ -330,15 +330,15 @@ class JavaFxBootstrapIT {
         var peer = new CompletableFuture<MessageRouter.Events>();
         var submittedReport = new CompletableFuture<JsonNode>();
         var router = new MessageRouter();
-        router.register("HEARTBEAT", (payload, events) -> Protocol.object());
-        router.register("AUTH_RESUME", (payload, events) -> Protocol.object());
-        router.register("CHAT_LIST", (payload, events) -> {
+        com.chatapp.server.PublicTestHandlers.register(router, "HEARTBEAT", (payload, events) -> Protocol.object());
+        com.chatapp.server.PublicTestHandlers.register(router, "AUTH_RESUME", (payload, events) -> Protocol.object());
+        com.chatapp.server.PublicTestHandlers.register(router, "CHAT_LIST", (payload, events) -> {
             var response = Protocol.object();
             response.putArray("conversations").addObject()
                     .put("conversationId", 9).put("peerId", 4).put("username", "direct");
             return response;
         });
-        router.register("GROUP_LIST", (payload, events) -> {
+        com.chatapp.server.PublicTestHandlers.register(router, "GROUP_LIST", (payload, events) -> {
             peer.complete(events);
             var response = Protocol.object();
             var groups = response.putArray("groups");
@@ -350,7 +350,7 @@ class JavaFxBootstrapIT {
             }
             return response;
         });
-        router.register("GROUP_MEMBERS", (payload, events) -> {
+        com.chatapp.server.PublicTestHandlers.register(router, "GROUP_MEMBERS", (payload, events) -> {
             if (!joined.get()) throw new Protocol.Failure("FORBIDDEN", "Membership ended");
             var response = Protocol.object();
             var members = response.putArray("members");
@@ -366,7 +366,7 @@ class JavaFxBootstrapIT {
             }
             return response;
         });
-        router.register("CHAT_HISTORY", (payload, events) -> {
+        com.chatapp.server.PublicTestHandlers.register(router, "CHAT_HISTORY", (payload, events) -> {
             var response = Protocol.object();
             var messages = response.putArray("messages");
             if (payload.path("conversationId").asLong() == 7) {
@@ -386,7 +386,7 @@ class JavaFxBootstrapIT {
             }
             return response;
         });
-        router.register("REPORT_CREATE", (payload, events) -> {
+        com.chatapp.server.PublicTestHandlers.register(router, "REPORT_CREATE", (payload, events) -> {
             submittedReport.complete(payload);
             return Protocol.object().put("reportId", 42);
         });

@@ -41,7 +41,7 @@ public final class LlmService {
 
     private void logSafe(long userId, String feature, String status, Integer in, Integer out, String error) {
         try { log(userId, feature, status, in, out, error); }
-        catch (Exception e) { LOG.warn("Could not record llm usage: {}", e.toString()); }
+        catch (Exception e) { LOG.warn("Could not record llm usage: {}", e.getClass().getSimpleName()); }
     }
 
     private void log(long userId, String feature, String status, Integer in, Integer out, String error) throws SQLException {
@@ -62,10 +62,8 @@ public final class LlmService {
         }
     }
 
-    private static String safeError(Exception failure) {
-        String msg = failure.getMessage();
-        if (msg == null || msg.isBlank()) return failure.getClass().getSimpleName();
-        msg = msg.replaceAll("(?i)bearer\\s+[a-z0-9._\\-]+", "Bearer [REDACTED]");
-        return msg.length() > 500 ? msg.substring(0, 500) : msg;
+    static String safeError(Exception failure) {
+        // Provider/parser diagnostics can contain prompts, credentials or response bodies.
+        return failure.getClass().getSimpleName();
     }
 }
