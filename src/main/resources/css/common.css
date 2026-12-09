@@ -13,6 +13,7 @@
     /* Màu nền */
     -surface:#FFFFFF;
     -page-background: #F7F7F7;
+    -workspace-background: #F7F6F4;
     
     /* Màu đường viền */
     -border: #EDEDED;
@@ -26,4 +27,21 @@
     -fx-font-family: "Inter", "Segoe UI", sans-serif;
     -fx-font-size: 13px;
     -fx-background-color: -page-background;
+}
+
+.brand-icon {
+    -fx-min-width: 34px;
+    -fx-min-height: 34px;
+    -fx-background-color: -brand-orange-soft;
+    -fx-background-radius: 10px;
+}
+
+.brand-icon .ikonli-font-icon {
+    -fx-icon-color: #AD4800;
+}
+
+.brand-name {
+    -fx-font-size: 20px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -text-primary;
 }

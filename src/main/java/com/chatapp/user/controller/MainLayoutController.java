@@ -16,9 +16,11 @@ import com.chatapp.user.service.GroupService;
 import com.chatapp.user.session.UserSession;
 
 import javafx.application.Platform;
+import javafx.css.PseudoClass;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
+import javafx.scene.control.ButtonBase;
 import javafx.scene.control.Label;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
@@ -26,11 +28,19 @@ import javafx.stage.Stage;
 /** Authenticated shell: shared content host, navigation entries and logout. */
 public class MainLayoutController {
 
+    private static final PseudoClass CURRENT = PseudoClass.getPseudoClass("current");
+
     @FXML
     private StackPane contentHost;
 
     @FXML
     private Label statusLabel;
+
+    @FXML private ButtonBase chatNav;
+    @FXML private ButtonBase friendsNav;
+    @FXML private ButtonBase groupsNav;
+    @FXML private ButtonBase toolsNav;
+    @FXML private ButtonBase accountNav;
 
     private final UserSession session = UserSession.instance();
 
@@ -46,6 +56,8 @@ public class MainLayoutController {
 
     @FXML
     private void initialize() {
+        statusLabel.visibleProperty().bind(statusLabel.textProperty().isNotEmpty());
+        statusLabel.managedProperty().bind(statusLabel.visibleProperty());
         gateway = new ChatClientAuthGateway();
         sessionListener = value -> {
             if (value.isEmpty()) {
@@ -132,11 +144,6 @@ public class MainLayoutController {
     }
 
     @FXML
-    private void handleCreateGroup() {
-        showRoute(UserRoute.CREATE_GROUP);
-    }
-
-    @FXML
     private void handleSpamReport() {
         showRoute(UserRoute.SPAM_REPORT);
     }
@@ -216,7 +223,11 @@ public class MainLayoutController {
                 if (context instanceof GroupService.Group group) chat.openGroup(group);
             }
             contentHost.getChildren().setAll(page);
+            if (currentRoute != null) {
+                navFor(currentRoute).pseudoClassStateChanged(CURRENT, false);
+            }
             currentRoute = route;
+            navFor(route).pseudoClassStateChanged(CURRENT, true);
             statusLabel.setText("");
             if (loader.getController() instanceof ProfileController profileController) {
                 profileController.onShow(() -> showRoute(
@@ -264,6 +275,16 @@ public class MainLayoutController {
         } catch (IOException exception) {
             statusLabel.setText("Không thể mở màn hình: " + exception.getMessage());
         }
+    }
+
+    private ButtonBase navFor(UserRoute route) {
+        return switch (route) {
+            case CHAT -> chatNav;
+            case FRIENDS -> friendsNav;
+            case GROUPS, CREATE_GROUP -> groupsNav;
+            case PROFILE, CHANGE_PASSWORD -> accountNav;
+            default -> toolsNav;
+        };
     }
 
     private void detach() {

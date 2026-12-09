@@ -125,6 +125,11 @@ class JavaFxBootstrapIT {
             assertNotNull(shell.getController());
 
             for (UserRoute route : List.of(
+                 UserRoute.REGISTER,
+                 UserRoute.FORGOT_PASSWORD,
+                 UserRoute.FORGOT_PASSWORD_OTP,
+                 UserRoute.FORGOT_SUCCESS,
+                 UserRoute.FORGOT_FAIL,
                  UserRoute.CHAT,
                  UserRoute.FRIENDS,
                  UserRoute.FRIEND_REQUESTS,

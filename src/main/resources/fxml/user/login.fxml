@@ -1,122 +1,70 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
+<?import java.net.URL?>
+<?import com.chatapp.user.component.LoginAnimation?>
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Button?>
+<?import org.kordamp.ikonli.javafx.FontIcon?>
+<?import javafx.scene.layout.HBox?>
 <?import javafx.scene.control.Hyperlink?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.PasswordField?>
-<?import javafx.scene.control.TextField?>
-<?import javafx.scene.layout.HBox?>
-<?import javafx.scene.layout.Region?>
+<?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.control.TextField?>
 <?import javafx.scene.layout.VBox?>
-<?import org.kordamp.ikonli.javafx.FontIcon?>
 
-<HBox xmlns:fx="http://javafx.com/fxml"
-      fx:controller="com.chatapp.user.controller.LoginController"
-      styleClass="auth-root"
-      prefWidth="1440" prefHeight="1024"
-      maxWidth="Infinity" maxHeight="Infinity">
-
-    <VBox styleClass="auth-brand-panel"
-          prefWidth="704" minWidth="320"
-          HBox.hgrow="ALWAYS"
-          alignment="CENTER_LEFT">
-        <padding>
-            <Insets top="80" bottom="80" left="122" right="40" />
-        </padding>
-
-        <VBox styleClass="auth-brand-content" spacing="8">
-            <Label text="My Brand" styleClass="auth-brand-title" />
-            <Label text="Leading the world for 20 years with MyBrand"
-                   wrapText="true" maxWidth="420"
-                   styleClass="auth-brand-subtitle" />
-            <Button fx:id="brandButton" text="Read more"
-                    onAction="#handleRegister"
-                    styleClass="auth-brand-button" />
-        </VBox>
-    </VBox>
-
-    <VBox styleClass="auth-form-panel"
-          prefWidth="704" minWidth="0"
-          HBox.hgrow="ALWAYS"
-          alignment="CENTER">
-
-        <HBox styleClass="auth-form-center" alignment="CENTER_LEFT">
-            <Region HBox.hgrow="ALWAYS" />
-
-            <VBox styleClass="auth-form-content"
-                  maxWidth="283" alignment="TOP_LEFT" spacing="0">
+<ScrollPane xmlns:fx="http://javafx.com/fxml"
+            fx:controller="com.chatapp.user.controller.LoginController"
+            fitToWidth="true" fitToHeight="true" hbarPolicy="NEVER" styleClass="auth-scroll">
+    <StackPane styleClass="auth-layout">
+        <VBox maxHeight="-Infinity" styleClass="auth-content">
+            <LoginAnimation styleClass="auth-animation" />
+            <VBox spacing="14" minHeight="-Infinity" styleClass="auth-card">
+                <Label text="Đăng nhập" styleClass="auth-heading" />
+                <Label fx:id="loginNoticeLabel" wrapText="true" maxWidth="Infinity"
+                       visible="false" managed="false" styleClass="auth-login-notice" />
+                <Label fx:id="errorLabel" wrapText="true" maxWidth="Infinity"
+                       visible="false" managed="false" styleClass="auth-error" />
 
                 <VBox spacing="6">
-                    <padding><Insets bottom="8" /></padding>
-                    <Label text="Welcome back!" styleClass="auth-title" />
-                    <Label text="Thank you for choosing us"
-                           styleClass="auth-subtitle" />
+                    <Label text="Email hoặc tên đăng nhập" styleClass="auth-field-label" />
+                    <TextField fx:id="usernameField" promptText="Email hoặc tên đăng nhập"
+                               onAction="#handleLogin" styleClass="auth-input" />
                 </VBox>
 
-                <Label fx:id="loginNoticeLabel" wrapText="true" maxWidth="283"
-                       visible="false" managed="false" styleClass="auth-login-notice" />
-
-                <Label fx:id="errorLabel" text=""
-                       wrapText="true" maxWidth="283"
-                       visible="false" managed="false"
-                       styleClass="auth-error">
-                    <VBox.margin><Insets top="2" bottom="12" /></VBox.margin>
-                </Label>
-
-                <VBox spacing="5">
-                    <Label text="Email/Username"
-                           styleClass="auth-field-label" />
-                    <TextField fx:id="usernameField"
-                               promptText="Enter your email or username"
-                               onAction="#handleLogin"
-                               styleClass="auth-input" />
-                </VBox>
-
-                <VBox spacing="5">
-                    <VBox.margin><Insets top="22" /></VBox.margin>
-                    <Label text="Password" styleClass="auth-field-label" />
+                <VBox spacing="6">
+                    <Label text="Mật khẩu" styleClass="auth-field-label" />
                     <StackPane styleClass="auth-password-wrapper">
-                        <PasswordField fx:id="passwordField"
-                                       promptText="*******"
-                                       onAction="#handleLogin"
-                                       styleClass="auth-input" />
-                        <TextField fx:id="visiblePasswordField"
-                                   promptText="*******"
-                                   onAction="#handleLogin"
-                                   visible="false" managed="false"
-                                   styleClass="auth-input" />
-                        <Button fx:id="passwordVisibilityButton"
-                                prefWidth="28" prefHeight="42"
-                                focusTraversable="false"
-                                onAction="#togglePasswordVisibility"
-                                StackPane.alignment="CENTER_RIGHT"
-                                styleClass="password-visibility-button">
+                        <PasswordField fx:id="passwordField" accessibleText="Mật khẩu"
+                                       onAction="#handleLogin" styleClass="auth-input" />
+                        <TextField fx:id="visiblePasswordField" accessibleText="Mật khẩu"
+                                   onAction="#handleLogin" visible="false" managed="false" styleClass="auth-input" />
+                        <Button fx:id="passwordVisibilityButton" accessibleText="Hiện hoặc ẩn mật khẩu"
+                                prefWidth="30" prefHeight="28" onAction="#togglePasswordVisibility"
+                                StackPane.alignment="CENTER_RIGHT" styleClass="password-visibility-button">
+                            <StackPane.margin><Insets right="4" /></StackPane.margin>
                             <graphic>
-                                <FontIcon fx:id="passwordVisibilityIcon"
-                                          iconLiteral="fas-eye" iconSize="14" />
+                                <FontIcon fx:id="passwordVisibilityIcon" iconLiteral="fas-eye" iconSize="14" />
                             </graphic>
                         </Button>
                     </StackPane>
+                    <HBox alignment="CENTER_RIGHT">
+                        <Hyperlink text="Quên mật khẩu?" onAction="#handleForgotPassword" styleClass="auth-link" />
+                    </HBox>
                 </VBox>
 
-                <Hyperlink text="Forget password?"
-                           onAction="#handleForgotPassword"
-                           styleClass="auth-link">
-                    <VBox.margin><Insets top="22" /></VBox.margin>
-                </Hyperlink>
-
-                <HBox alignment="CENTER_RIGHT">
-                    <VBox.margin><Insets top="12" /></VBox.margin>
-                    <Button fx:id="submitButton" text="Login" onAction="#handleLogin"
-                            defaultButton="true"
-                            styleClass="auth-submit-button" />
+                <Button fx:id="submitButton" text="Đăng nhập" onAction="#handleLogin"
+                        defaultButton="true" maxWidth="Infinity" styleClass="auth-submit" />
+                <HBox alignment="CENTER" spacing="6">
+                    <Label text="Chưa có tài khoản?" styleClass="auth-hint" />
+                    <Button fx:id="brandButton" text="Đăng ký" onAction="#handleRegister" styleClass="auth-link" />
                 </HBox>
             </VBox>
-
-            <Region HBox.hgrow="ALWAYS" />
-        </HBox>
-    </VBox>
-
-</HBox>
+        </VBox>
+    </StackPane>
+    <stylesheets>
+        <URL value="@../../css/common.css" />
+        <URL value="@../../css/user.css" />
+    </stylesheets>
+</ScrollPane>
