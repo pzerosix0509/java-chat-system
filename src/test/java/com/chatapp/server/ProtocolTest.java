@@ -28,7 +28,7 @@ class ProtocolTest {
         assertTrue(Protocol.read(input(exact + "\n")).isObject());
         assertEquals("OVERSIZE", assertThrows(Protocol.Failure.class,
             () -> Protocol.read(input(exact + " \n"))).code());
-        for (String bad : Arrays.asList("[]\n", "{", "{bad}\n", "{}{}\n", "\n")) {
+        for (String bad : Arrays.asList("[]\n", "{", "{bad}\n", "{}{}\n", "\n", "{\"type\":\"PING\",\"type\":\"ADMIN\"}\n")) {
             assertEquals("MALFORMED", assertThrows(Protocol.Failure.class,
                     () -> Protocol.read(input(bad))).code());
         }
@@ -46,6 +46,19 @@ class ProtocolTest {
         assertEquals("UNKNOWN_TYPE", router.route(packet.deepCopy().put("type", "X"), null).at("/error/code").asText());
     }
 
+    @Test
+    void protectedHandlersFailClosedWithoutSessionManager() throws Exception {
+        var router = new MessageRouter();
+        var called = new java.util.concurrent.atomic.AtomicBoolean();
+        router.register("ADMIN_LIST_USERS", (payload, peer) -> {
+            called.set(true);
+            return Protocol.object().put("private", "data");
+        });
+        var response = router.route(Protocol.request("ADMIN_LIST_USERS", "id", Protocol.object()), null);
+        assertEquals("INVALID_SESSION", response.at("/error/code").asText());
+        assertFalse(called.get());
+    }
+
     private static InputStream input(String frame) {
         return new ByteArrayInputStream(frame.getBytes(StandardCharsets.UTF_8));
     }
@@ -57,9 +70,9 @@ class ProtocolTest {
         var request = Protocol.request("ECHO", "r1", payload);
         assertEquals(Protocol.success("r1", payload), router.route(request, null));
         assertEquals("PONG", router.route(request.deepCopy().put("type", "PING"), null).at("/result/type").asText());
-        router.register("DENY", (p, events) -> { throw new Protocol.Failure("DENIED", "Access denied"); });
+        router.registerPublic("DENY", (p, events) -> { throw new Protocol.Failure("DENIED", "Access denied"); });
         assertEquals("DENIED", router.route(request.deepCopy().put("type", "DENY"), null).at("/error/code").asText());
-        router.register("BROKEN", (p, events) -> { throw new IllegalStateException(); });
+        router.registerPublic("BROKEN", (p, events) -> { throw new IllegalStateException(); });
         assertEquals("INTERNAL", router.route(request.deepCopy().put("type", "BROKEN"), null).at("/error/code").asText());
         assertThrows(IllegalArgumentException.class, () -> router.register("PING", (p, e) -> p));
         for (String field : Arrays.asList("requestId", "payload", "type")) {

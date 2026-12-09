@@ -7,7 +7,6 @@ import com.chatapp.common.util.DbUtil;
 import com.chatapp.server.mail.SmtpMailGateway;
 import java.time.Clock;
 import java.io.IOException;
-import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,7 +26,7 @@ public final class ServerMain {
         String otpSecret = smtp.enabled() ? config.resetOtpSecret() : null;
         try (var database = new DbUtil(config.database());
              var resets = new PasswordResetHandler(database, passwords, new SmtpMailGateway(smtp), Clock.systemUTC(), otpSecret);
-             ServerSocket listener = new ServerSocket()) {
+             ServerSocket listener = com.chatapp.common.network.Transport.listen(config.server().host(), config.server().port())) {
             var router = new MessageRouter();
             var accountAuth = new AccountAuthService(database, passwords);
 
@@ -47,7 +46,6 @@ public final class ServerMain {
             new GroupMessageHandler(chat, sessions).registerHandlers(router);
             new GroupKeyHandler(new GroupKeyService(database), sessions).registerHandlers(router);
             resets.registerHandlers(router);
-            listener.bind(new InetSocketAddress(config.server().host(), config.server().port()));
             LOG.info("TCP server listening on {}", listener.getLocalSocketAddress());
             try (var server = new ChatServer(listener, router)) {
                 Thread hook = new Thread(() -> {

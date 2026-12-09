@@ -61,7 +61,13 @@ public final class LlmClient {
         if (response.statusCode() / 100 != 2) {
             throw new IOException("LLM provider error: HTTP " + response.statusCode());
         }
-        JsonNode root = mapper.readTree(response.body());
+        JsonNode root;
+        try {
+            root = mapper.readTree(response.body());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            // Do not propagate parser excerpts from an untrusted provider response.
+            throw new IOException("LLM provider returned invalid JSON.");
+        }
         String text = root.path("choices").path(0).path("message").path("content").asText("").strip();
         if (text.isEmpty()) throw new IOException("LLM provider returned empty content.");
         JsonNode usage = root.path("usage");

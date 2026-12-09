@@ -1,0 +1,409 @@
+{
+  "issue": 31,
+  "base_commit": "e5bd870",
+  "executed_at": "2026-12-09T16:49:23+07:00",
+  "command": "mvnw.cmd -B -ntp verify (postgres-it activated by environment)",
+  "environment": {
+    "os": "Windows",
+    "jdk": "Temurin 21.0.12.1+1",
+    "postgresql": "17.12",
+    "database": "isolated loopback cluster; core01_test plus DATA-01 seed"
+  },
+  "results": {
+    "unit": {
+      "totals": {
+        "tests": 270,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "suites": [
+        {
+          "name": "com.chatapp.build.TestReportGateTest",
+          "tests": "5",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.common.config.ConfigLoaderTest",
+          "tests": "28",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.common.config.ConfigValidationTest",
+          "tests": "46",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.common.config.StackSmokeTest",
+          "tests": "4",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.common.network.HeartbeatTaskTest",
+          "tests": "1",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.common.network.TransportTest",
+          "tests": "6",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.common.security.GroupCryptoTest",
+          "tests": "6",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.common.util.DbUtilTest",
+          "tests": "8",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.security.GroupKeyDesignTest",
+          "tests": "2",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.AccountAuthTest",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.AdminRulesTest",
+          "tests": "2",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.AdminSpamReportsTest",
+          "tests": "2",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.DirectMessageValidationTest",
+          "tests": "5",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.FriendshipServiceTest",
+          "tests": "28",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.GroupAdminDaoTest",
+          "tests": "1",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.GroupChatServerTest",
+          "tests": "4",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.GroupKeyValidationTest",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.LlmSecurityTest",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.ProtocolTest",
+          "tests": "5",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.ResetRateLimiterTest",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.SessionLifecycleTest",
+          "tests": "2",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.StatisticsDaoTest",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.auth.AuthFormPresenterTest",
+          "tests": "10",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.auth.AuthValidationTest",
+          "tests": "5",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.auth.ChatClientAuthGatewayTest",
+          "tests": "5",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.chat.ChatClientChatGatewayTest",
+          "tests": "8",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.chat.ConversationPresenterTest",
+          "tests": "28",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.chat.GroupCryptoClientTest",
+          "tests": "5",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.model.ChatMessageViewTest",
+          "tests": "4",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.repository.BlockDaoTest",
+          "tests": "2",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.service.BlockServiceTest",
+          "tests": "4",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.service.FriendRequestServiceTest",
+          "tests": "2",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.service.FriendServiceTest",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.service.GroupServiceTest",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.service.LlmAssistServiceTest",
+          "tests": "2",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.service.PresenceServiceTest",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.service.ProfileServiceTest",
+          "tests": "11",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.service.ReportSpamServiceTest",
+          "tests": "2",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.user.session.UserSessionTest",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        }
+      ]
+    },
+    "integration": {
+      "totals": {
+        "tests": 79,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "suites": [
+        {
+          "name": "com.chatapp.common.config.PostgresConfigIT",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.common.util.DbUtilIT",
+          "tests": "1",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.common.util.SeedDataIT",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.AccountAuthIT",
+          "tests": "19",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.DirectMessageIT",
+          "tests": "17",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.FriendshipIT",
+          "tests": "6",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.GroupChatIT",
+          "tests": "5",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.GroupCryptoIT",
+          "tests": "5",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.mail.SmtpMailGatewayIT",
+          "tests": "1",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.PingIT",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "com.chatapp.server.SecurityAuditIT",
+          "tests": "16",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        }
+      ]
+    }
+  },
+  "coverage_gate": "Pass (80% line / 70% branch for included classes)",
+  "source_sha256": {
+    "pom.xml": "b1b2e16ae20bc67bc2a0f73b64210220120c8e87ac890f4bf29776759dc6bf8e",
+    "src/main/java/com/chatapp/common/network/ChatClient.java": "a191aff35806c5e4f3fcb49e986ccd896f47dbcb128f6de5d68f85ec6b8e2ecd",
+    "src/main/java/com/chatapp/common/network/Transport.java": "833975f26e1e103ea60a6974be1d06f190f9ddc12ab712956d0b1de268e2f036",
+    "src/main/java/com/chatapp/server/ChatServer.java": "bc091c7822a04651b75c8e227363143c007652a386d1b2500c7d0351a6ceefb3",
+    "src/main/java/com/chatapp/server/GroupHandler.java": "6fe6062595df5b967906de0da1770a63edeff18197c5068d7e45ebeb30fdf515",
+    "src/main/java/com/chatapp/server/GroupService.java": "baef8468c2a20e7e6c7f1def90e04482f4089aea26601d4926c58ef8bd56ad4b",
+    "src/main/java/com/chatapp/server/LlmClient.java": "03891540fbf313dee3b0219d8dd3b1ed35e8d1f29d3bf48bc49ef43a6027ff0e",
+    "src/main/java/com/chatapp/server/LlmHandler.java": "3ec13cddd3a8223295946275a3c8f86171d2ca1d7245bdc080319d1416da2871",
+    "src/main/java/com/chatapp/server/LlmService.java": "fb4bc13adfa42081e557b3d686a3cf98ebd838bb158d8c38d435ccb78a9a70de",
+    "src/main/java/com/chatapp/server/MessageRouter.java": "70a874dbeccdc6406c0aecaf61003e186e61226f04f3a68f1813b709b1cf488b",
+    "src/main/java/com/chatapp/server/ServerMain.java": "7adbea4f6b844cc6a45e39a622ef49db53973ddb758434dcaec39d7787ef497f",
+    "src/main/java/com/chatapp/user/repository/SpamReportDao.java": "7fbb750d718d632487dde9583b61d81fea2ea9258a6342f9a8b05cabbe97d158",
+    "src/test/java/com/chatapp/common/config/JavaFxBootstrapIT.java": "92e0a8a295a2ce81617d380334d28211e89133f0c7fbb0b8304e18541de8d437",
+    "src/test/java/com/chatapp/common/network/TransportTest.java": "cd3181a70d3408c94d80d5687a90e054e309a217dbf37191224170a3ae6c9ec3",
+    "src/test/java/com/chatapp/server/GroupCryptoIT.java": "26a80c2bf5f1b6d10f1bb50452221a36692f8ed97783aefd4ef316a74eac1f6f",
+    "src/test/java/com/chatapp/server/LlmSecurityTest.java": "4c3a6c2ed9f79605f5b114a632b61520b62fb615498665cb477291b491e5f5c4",
+    "src/test/java/com/chatapp/server/PingIT.java": "d3d2747780e4a53a87e5588fc18d7f5bdfda57e525db6a55421425ac62f5b6db",
+    "src/test/java/com/chatapp/server/ProtocolTest.java": "a006ec3c750b97875663d0af1b6bd466c341cb8c5c369780b01de6210d7512c4",
+    "src/test/java/com/chatapp/server/PublicTestHandlers.java": "334084ae7154aa554188ce0d378b38f44447ffc1f87ada6cd7cf4aa528ca104f",
+    "src/test/java/com/chatapp/server/SecurityAuditIT.java": "d419cae29abdaf38440ff8d69911d580c96ad238162593427f9181c3ad110a83"
+  },
+  "independent_qa": "Pending",
+  "ci": "Pending PR checks"
+}

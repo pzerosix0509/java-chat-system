@@ -15,7 +15,7 @@ class PingIT {
     @Test
     void exchangesFramesAndPushAcrossPersistentConnections() throws Exception {
         var router = new MessageRouter();
-        router.register("TEST_PUSH", (payload, events) -> {
+        router.registerPublic("TEST_PUSH", (payload, events) -> {
             events.send("CHAT_MESSAGE", payload);
             return payload;
         });
@@ -84,4 +84,27 @@ class PingIT {
             assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, pending::get).getCause());
         }
     }
+    @Test void malformedServerPacketsDisconnectAndFailPendingRequests() throws Exception {
+        for (String malformed : java.util.List.of(
+                "{\"version\":2}",
+                "{\"version\":1,\"type\":\"EVENT\",\"event\":\"PRIVATE\",\"payload\":null}",
+                "{\"version\":1,\"type\":\"RESPONSE\",\"requestId\":\"id\",\"ok\":true,\"result\":[]}",
+                "{\"version\":1,\"type\":\"RESPONSE\",\"requestId\":\"id\",\"ok\":false,\"error\":{}}")) {
+            try (var listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+                 var client = new ChatClient(listener.getInetAddress().getHostAddress(), listener.getLocalPort(), TIMEOUT);
+                 var peer = listener.accept()) {
+                peer.setSoTimeout(5000);
+                var disconnected = new CompletableFuture<Void>();
+                client.onDisconnect(() -> disconnected.complete(null));
+                var pending = client.request("WAIT", Protocol.object(), TIMEOUT);
+                Protocol.read(peer.getInputStream());
+                peer.getOutputStream().write((malformed + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                peer.getOutputStream().flush();
+                assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> pending.get(5, TimeUnit.SECONDS)).getCause());
+                disconnected.get(5, TimeUnit.SECONDS);
+                assertTrue(client.isClosed());
+            }
+        }
+    }
+
 }

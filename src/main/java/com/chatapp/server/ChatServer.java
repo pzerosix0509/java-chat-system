@@ -41,6 +41,11 @@ public final class ChatServer implements AutoCloseable {
         clients.add(client);
         Thread.startVirtualThread(() -> {
             try (client) {
+                if (client instanceof javax.net.ssl.SSLSocket tls) {
+                    tls.setSoTimeout(10000);
+                    tls.startHandshake();
+                    tls.setSoTimeout(0);
+                }
                 new ClientHandler(client, router).run();
             } catch (IOException failure) {
                 LOG.debug("Client disconnected ({})", failure.getClass().getSimpleName());

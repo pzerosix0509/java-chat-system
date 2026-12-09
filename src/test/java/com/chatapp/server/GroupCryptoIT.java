@@ -215,6 +215,13 @@ class GroupCryptoIT {
         assertEquals("INVALID_RECIPIENTS",failure(()->request(alice.wire(),"GROUP_KEY_COMMIT",base)));
         assertEquals(1,request(alice.wire(),"KEY_STATE",Protocol.object().put("conversationId",group)).path("keyVersion").asInt());
         request(alice.wire(),"KEY_STAGE",staged);
+        execute("CREATE FUNCTION fail_envelope_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test commit failure' USING ERRCODE='23514'; END $$");
+        execute("CREATE CONSTRAINT TRIGGER fail_envelope_commit AFTER INSERT ON conversation_key_envelopes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_envelope_commit()");
+        assertEquals("DATABASE", failure(() -> request(alice.wire(), "GROUP_KEY_COMMIT", base)));
+        assertEquals(0, count("SELECT count(*) FROM conversation_key_envelopes WHERE key_version=2"));
+        assertEquals(1, request(alice.wire(), "KEY_STATE", Protocol.object().put("conversationId", group)).path("keyVersion").asInt());
+        assertEquals(2, count("SELECT count(*) FROM group_key_staging"));
+        execute("DROP TRIGGER fail_envelope_commit ON conversation_key_envelopes");
         var other=staged.deepCopy().put("operationId",UUID.randomUUID().toString());
         request(bob.wire(),"KEY_STAGE",other);
         var commitB=other.deepCopy();commitB.remove("envelopes");
@@ -265,6 +272,9 @@ class GroupCryptoIT {
         assertEquals("FORBIDDEN",failure(()->request(bob.wire(),"GROUP_KEY_COMMIT",base)));
         assertEquals("ROTATION_PENDING",failure(()->request(alice.wire(),"KEY_ALLOCATE_PREFIX",p.deepCopy().put("keyVersion",0))));
         a.prepare(group).join();
+        var ownEnvelope = request(bob.wire(), "KEY_GET", p.deepCopy().put("keyVersion", 1));
+        assertEquals(ownEnvelope, request(bob.wire(), "KEY_GET", p.deepCopy().put("keyVersion", 1).put("userId", alice.id())));
+        assertNotEquals(ownEnvelope.path("wrappedKey"), request(alice.wire(), "KEY_GET", p.deepCopy().put("keyVersion", 1)).path("wrappedKey"));
         var packet=a.encrypt(group,"valid","hello").join();
         var foreign=b.encrypt(group,"foreign","hello").join();
         packet.put("nonce",foreign.path("nonce").asText());

@@ -42,7 +42,8 @@ public final class MessageRouter {
 
     public void register(String type, Handler handler) {
         registerPublic(type, (payload, peer) -> {
-            if (sessions != null) sessions.authorize(peer, type.startsWith("ADMIN_"));
+            if (sessions == null) throw SessionCredential.invalid();
+            sessions.authorize(peer, type.startsWith("ADMIN_"));
             return handler.handle(payload, peer);
         });
     }

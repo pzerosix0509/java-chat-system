@@ -160,6 +160,8 @@
             <include>**/AppConfig*</include><include>**/DatabaseConfig*</include>
             <include>**/DbUtil*</include>
             <include>**/Protocol*</include><include>**/MessageRouter*</include>
+            <include>**/Transport*</include>
+            <include>**/server/LlmClient*</include>
             <include>**/AesUtil*</include><include>**/RsaUtil*</include><include>**/common/security/GroupCrypto*</include><include>**/KeyManager*</include>
             <include>**/PasswordHasher*</include><include>**/SessionCredential*</include>
             <include>**/ConversationPresenter*</include><include>**/ChatMessageView*</include>
@@ -272,6 +274,10 @@
       <plugin>
         <groupId>org.jacoco</groupId><artifactId>jacoco-maven-plugin</artifactId>
         <configuration><includes combine.children="append">
+          <include>com/chatapp/common/network/ChatClient*</include><include>com/chatapp/server/ChatServer*</include>
+          <include>com/chatapp/server/GroupService*</include><include>com/chatapp/server/GroupHandler*</include>
+          <include>com/chatapp/user/repository/SpamReportDao*</include>
+          <include>com/chatapp/server/LlmService*</include><include>com/chatapp/server/LlmHandler*</include>
           <include>com/chatapp/server/GroupKeyService*</include><include>com/chatapp/server/GroupKeyHandler*</include>
           <include>com/chatapp/user/chat/GroupCryptoClient*</include>
           <include>com/chatapp/server/ChatService*</include>
