@@ -6,7 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.sql.SQLException;
 import org.slf4j.LoggerFactory;
 
-/** Authenticated direct chat. No sender identity is accepted from the packet. */
+/** Authenticated direct and group chat. No sender identity is accepted from the packet. */
 public final class DirectMessageHandler {
     private final ChatService service;
     private final ServerSessionManager sessions;
@@ -107,6 +107,7 @@ public final class DirectMessageHandler {
         var result = Protocol.object().put("messageId", row.messageId()).put("conversationId", row.conversationId())
                 .put("senderId", row.senderId()).put("clientMessageId", row.clientMessageId())
                 .put("createdAt", row.createdAt().toString());
+        if (row.senderUsername() != null) result.put("senderUsername", row.senderUsername());
         if(row.ciphertext()!=null)return result.put("ciphertext",java.util.Base64.getEncoder().encodeToString(row.ciphertext()))
                 .put("nonce",java.util.Base64.getEncoder().encodeToString(row.nonce())).put("algorithm",row.algorithm()).put("keyVersion",row.keyVersion());
         return result.put("text",row.text());

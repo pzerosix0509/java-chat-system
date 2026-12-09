@@ -1,6 +1,7 @@
 package com.chatapp.user.chat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -62,13 +63,14 @@ class ChatClientChatGatewayTest {
             {"version":1,"ok":true,"result":{"messages":[
               {"messageId":10,"clientMessageId":"c-10","conversationId":42,
                "senderId":1,"text":"old","createdAt":"2026-11-30T01:00:00Z"},
-              {"message":{"messageId":11,"senderId":2,"content":"newer","sentAt":"bad-date"}}
+              {"message":{"messageId":11,"senderId":2,"content":"newer","sentAt":"bad-date"}},
+              {"messageId":12,"senderId":3,"senderUsername":"carol","ciphertext":"opaque"}
             ]}}
             """);
 
         List<ChatMessageView> page = ChatClientChatGateway.parseHistory(response, 42L);
 
-        assertEquals(2, page.size());
+        assertEquals(3, page.size());
         assertEquals("old", page.get(0).text());
         assertEquals("c-10", page.get(0).clientMessageId());
         assertEquals(42L, page.get(0).conversationId());
@@ -76,6 +78,9 @@ class ChatClientChatGatewayTest {
         assertEquals(42L, page.get(1).conversationId(), "wrapped rows inherit conversation id");
         assertNull(page.get(1).clientMessageId());
         assertEquals(Instant.EPOCH, page.get(1).createdAt());
+        assertTrue(page.get(1).readable());
+        assertFalse(page.get(2).readable());
+        assertEquals("carol", page.get(2).senderUsername());
     }
 
     @Test

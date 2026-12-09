@@ -3,6 +3,7 @@ package com.chatapp.user.controller;
 import com.chatapp.user.auth.AuthFailure;
 import com.chatapp.user.service.ReportSpamService;
 import com.chatapp.user.session.UserSession;
+import java.util.List;
 import java.util.concurrent.CompletionException;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
@@ -15,6 +16,7 @@ import javafx.scene.control.TextField;
 /** Submits a spam/abuse report for another user. */
 public final class SpamReportController {
     @FXML private TextField reportedUsernameField;
+    @FXML private ComboBox<String> reportedUsernameComboBox;
     @FXML private ComboBox<String> reasonComboBox;
     @FXML private TextArea detailsArea;
     @FXML private Label statusLabel;
@@ -25,6 +27,7 @@ public final class SpamReportController {
     private ReportSpamService reports;
     private boolean submitting;
     private boolean modal;
+    private boolean choosingMember;
 
     @FXML
     private void initialize() {
@@ -50,13 +53,38 @@ public final class SpamReportController {
         onShow();
     }
 
+    void onShowForGroup(List<String> usernames) {
+        modal = true;
+        choosingMember = true;
+        reportedUsernameField.setVisible(false);
+        reportedUsernameField.setManaged(false);
+        reportedUsernameComboBox.setVisible(true);
+        reportedUsernameComboBox.setManaged(true);
+        setUsers(usernames);
+        cancelButton.setCancelButton(true);
+        onShow();
+    }
+
+    void setUsers(List<String> usernames) {
+        if (!choosingMember) return;
+        String selected = reportedUsernameComboBox.getValue();
+        reportedUsernameComboBox.getItems().setAll(usernames);
+        if (selected != null && usernames.contains(selected)) reportedUsernameComboBox.setValue(selected);
+        else reportedUsernameComboBox.setValue(null);
+    }
+
     @FXML
     private void handleSubmit() {
         if (submitting) return;
-        String username = reportedUsernameField.getText() == null ? "" : reportedUsernameField.getText().strip();
+        String username = choosingMember ? reportedUsernameComboBox.getValue() : reportedUsernameField.getText();
         String reason = reasonComboBox.getValue() == null ? "SPAM" : reasonComboBox.getValue();
         String details = detailsArea.getText() == null ? "" : detailsArea.getText().strip();
-        if (username.isEmpty()) { statusLabel.setText("Vui lòng nhập tên đăng nhập người bị báo cáo."); return; }
+        if (username == null || username.isBlank()
+                || (choosingMember && !reportedUsernameComboBox.getItems().contains(username))) {
+            statusLabel.setText(choosingMember ? "Chọn thành viên cần báo cáo." : "Vui lòng nhập tên đăng nhập người bị báo cáo.");
+            return;
+        }
+        username = username.strip();
         var current = session.current().orElse(null);
         if (current != null && current.username() != null && current.username().equalsIgnoreCase(username)) {
             statusLabel.setText("Bạn không thể tự báo cáo chính mình.");

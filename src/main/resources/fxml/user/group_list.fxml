@@ -28,11 +28,7 @@
         </columns>
         <placeholder><Label text="Chưa có nhóm chat"/></placeholder>
     </TableView>
-    <HBox spacing="10">
-        <Button fx:id="openChatButton" text="Mở chat" onAction="#handleOpenChat"/>
-        <Button fx:id="membersButton" text="Xem thành viên" onAction="#handleMembers"/>
-        <Button fx:id="settingsButton" text="Cài đặt nhóm" onAction="#handleSettings"/>
-    </HBox>
+    <Button fx:id="openChatButton" text="Mở chat" onAction="#handleOpenChat"/>
     <stylesheets>
         <URL value="@../../css/common.css"/><URL value="@../../css/user.css"/><URL value="@../../css/chat.css"/>
     </stylesheets>

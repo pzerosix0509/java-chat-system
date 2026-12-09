@@ -24,8 +24,6 @@ public final class GroupListController implements AutoCloseable {
     @FXML private Button refreshButton;
     @FXML private Button createButton;
     @FXML private Button openChatButton;
-    @FXML private Button membersButton;
-    @FXML private Button settingsButton;
     @FXML private Label statusLabel;
     @FXML private TableView<GroupService.Group> groupsTable;
     @FXML private TableColumn<GroupService.Group, String> nameColumn;
@@ -41,7 +39,6 @@ public final class GroupListController implements AutoCloseable {
     private long loadVersion;
     private boolean closed;
     private Consumer<UserRoute> navigation = route -> { };
-    private Consumer<GroupService.Group> openSettings = group -> { };
     private Consumer<GroupService.Group> openChat = group -> { };
 
     @FXML
@@ -55,16 +52,11 @@ public final class GroupListController implements AutoCloseable {
         filterField.textProperty().addListener((observable, oldValue, newValue) -> filter(newValue));
         groupsTable.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) -> {
             openChatButton.setDisable(newValue == null);
-            membersButton.setDisable(newValue == null);
-            settingsButton.setDisable(newValue == null);
         });
         openChatButton.setDisable(true);
-        membersButton.setDisable(true);
-        settingsButton.setDisable(true);
     }
 
     public void setNavigation(Consumer<UserRoute> navigation) { this.navigation = navigation == null ? route -> { } : navigation; }
-    public void setOpenSettings(Consumer<GroupService.Group> openSettings) { this.openSettings = openSettings == null ? group -> { } : openSettings; }
     public void setOpenChat(Consumer<GroupService.Group> openChat) { this.openChat = openChat == null ? group -> { } : openChat; }
 
     public void onShow() {
@@ -92,15 +84,6 @@ public final class GroupListController implements AutoCloseable {
         var selected = groupsTable.getSelectionModel().getSelectedItem();
         if (selected != null) openChat.accept(selected);
     }
-    @FXML private void handleMembers() {
-        var selected = groupsTable.getSelectionModel().getSelectedItem();
-        if (selected != null) { openSettings.accept(selected); }
-    }
-    @FXML private void handleSettings() {
-        var selected = groupsTable.getSelectionModel().getSelectedItem();
-        if (selected != null) openSettings.accept(selected);
-    }
-
     private void loadGroups() {
         if (closed || groups == null) return;
         long version = ++loadVersion;

@@ -35,7 +35,6 @@
                         <Button text="Công cụ" onAction="#handleTools" />
                         <Button text="AI" onAction="#handleLlmAssist" />
                         <Button text="Tạo nhóm" onAction="#handleCreateGroup" />
-                        <Button text="Cài nhóm" onAction="#handleGroupSettings" />
                         <Button text="Spam" onAction="#handleSpamReport" />
                         <Button text="Hồ sơ" onAction="#handleProfile" />
                         <Button text="Mật khẩu" onAction="#handleChangePassword" />

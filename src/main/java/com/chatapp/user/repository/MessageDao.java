@@ -13,7 +13,13 @@ import java.util.UUID;
 /** Server-owned JDBC operations; callers must hold one transaction through authorization and commit. */
 public final class MessageDao {
     public record Row(long messageId, long conversationId, long senderId,
-                      String clientMessageId, String text, Instant createdAt, byte[] ciphertext, byte[] nonce, String algorithm, int keyVersion) {
+                      String clientMessageId, String text, Instant createdAt, byte[] ciphertext, byte[] nonce, String algorithm, int keyVersion,
+                      String senderUsername) {
+        public Row(long messageId, long conversationId, long senderId, String clientMessageId, String text,
+                   Instant createdAt, byte[] ciphertext, byte[] nonce, String algorithm, int keyVersion) {
+            this(messageId, conversationId, senderId, clientMessageId, text, createdAt, ciphertext, nonce,
+                    algorithm, keyVersion, null);
+        }
         public Row(long messageId,long conversationId,long senderId,String clientMessageId,String text,Instant createdAt) {
             this(messageId,conversationId,senderId,clientMessageId,text,createdAt,null,null,null,0);
         }
@@ -225,14 +231,19 @@ public final class MessageDao {
         }
     }
 
+    private static final String SENDER_USERNAME =
+            "(SELECT username FROM users WHERE user_id = m.sender_id) AS sender_username";
+
     private Row read(ResultSet rows) throws SQLException {
         return new Row(rows.getLong("message_id"), rows.getLong("conversation_id"), rows.getLong("sender_id"),
                 rows.getString("client_message_id"), rows.getString("body_text"), rows.getTimestamp("created_at").toInstant(),
-                rows.getBytes("ciphertext"),rows.getBytes("nonce"),rows.getString("encryption_algorithm"),rows.getInt("key_version"));
+                rows.getBytes("ciphertext"), rows.getBytes("nonce"), rows.getString("encryption_algorithm"),
+                rows.getInt("key_version"), rows.getString("sender_username"));
     }
 
     public Row save(Connection db, long conversation, long actor, String clientId, String text) throws SQLException {
-        try (var query = db.prepareStatement("SELECT * FROM messages WHERE sender_id=? AND client_message_id=?")) {
+        try (var query = db.prepareStatement("SELECT m.*, " + SENDER_USERNAME
+                + " FROM messages m WHERE sender_id=? AND client_message_id=?")) {
             query.setLong(1, actor);
             query.setString(2, clientId);
             try (var rows = query.executeQuery()) {
@@ -248,11 +259,11 @@ public final class MessageDao {
         // Pair locks serialize commits. Do not use transaction-start NOW(): a waiting transaction
         // could otherwise commit behind an already returned cursor with an older timestamp.
         try (var query = db.prepareStatement("""
-                INSERT INTO messages(conversation_id,sender_id,client_message_id,body_text,created_at)
+                INSERT INTO messages AS m(conversation_id,sender_id,client_message_id,body_text,created_at)
                 VALUES (?,?,?,?,GREATEST(clock_timestamp(),(SELECT max(created_at) FROM messages WHERE conversation_id=?),
                     (SELECT max(cleared_at)+interval '1 microsecond' FROM conversation_clear_markers WHERE conversation_id=?)))
-                RETURNING *
-                """)) {
+                RETURNING m.*,
+                """ + SENDER_USERNAME)) {
             query.setLong(1, conversation);
             query.setLong(2, actor);
             query.setString(3, clientId);
@@ -264,15 +275,17 @@ public final class MessageDao {
     }
 
     public Row saveEncrypted(Connection db,long group,long actor,String clientId,byte[] ciphertext,byte[] nonce,int version) throws SQLException {
-        try(var q=db.prepareStatement("SELECT * FROM messages WHERE sender_id=? AND client_message_id=?")){
+        try(var q=db.prepareStatement("SELECT m.*, " + SENDER_USERNAME
+                + " FROM messages m WHERE sender_id=? AND client_message_id=?")){
             q.setLong(1,actor);q.setString(2,clientId);try(var r=q.executeQuery()){if(r.next()){
                 Row old=read(r);if(old.conversationId()!=group||old.keyVersion()!=version||!java.util.Arrays.equals(old.ciphertext(),ciphertext)||!java.util.Arrays.equals(old.nonce(),nonce))throw new Rejected("IDEMPOTENCY_CONFLICT");return old;
             }}
         }
         try(var q=db.prepareStatement("""
-            INSERT INTO messages(conversation_id,sender_id,client_message_id,ciphertext,nonce,encryption_algorithm,key_version,created_at)
-            VALUES (?,?,?,?,?,'AES-256-GCM-V1',?,GREATEST(clock_timestamp(),(SELECT max(created_at) FROM messages WHERE conversation_id=?))) RETURNING *
-            """)){
+            INSERT INTO messages AS m(conversation_id,sender_id,client_message_id,ciphertext,nonce,encryption_algorithm,key_version,created_at)
+            VALUES (?,?,?,?,?,'AES-256-GCM-V1',?,GREATEST(clock_timestamp(),(SELECT max(created_at) FROM messages WHERE conversation_id=?)))
+            RETURNING m.*,
+            """ + SENDER_USERNAME)){
             q.setLong(1,group);q.setLong(2,actor);q.setString(3,clientId);q.setBytes(4,ciphertext);q.setBytes(5,nonce);q.setInt(6,version);q.setLong(7,group);
             try(var r=q.executeQuery()){r.next();return read(r);}
             catch(SQLException e){if("23505".equals(e.getSQLState()))throw new Rejected("NONCE_REUSED");throw e;}
@@ -293,7 +306,8 @@ public final class MessageDao {
         }
         String boundary = cursor == null ? "" : " AND (created_at,message_id) " + comparison
                 + " (SELECT created_at,message_id FROM messages WHERE message_id=?)";
-        try (var query = db.prepareStatement("SELECT * FROM messages m WHERE conversation_id=? " + visibility() + boundary
+        try (var query = db.prepareStatement("SELECT m.*, " + SENDER_USERNAME
+                + " FROM messages m WHERE conversation_id=? " + visibility() + boundary
                 + " ORDER BY created_at " + order + ",message_id " + order + " LIMIT ?")) {
             int position = 1;
             query.setLong(position++, conversation);
@@ -350,7 +364,7 @@ public final class MessageDao {
     /** Literal, case-insensitive substring search, including percent and underscore. */
     public List<Row> search(Connection db, long actor, UUID session, Long conversation,
                             String term, Long before, int limit) throws SQLException {
-        String sql = "WITH allowed AS (" + ACCESSIBLE_CONVERSATIONS + ") SELECT m.* FROM messages m "
+        String sql = "WITH allowed AS (" + ACCESSIBLE_CONVERSATIONS + ") SELECT m.*, " + SENDER_USERNAME + " FROM messages m "
                 + "JOIN allowed a ON a.conversation_id=m.conversation_id WHERE m.body_text IS NOT NULL "
                 + visibility() + " AND strpos(lower(m.body_text),lower(?))>0"
                 + (conversation == null ? "" : " AND m.conversation_id=?")

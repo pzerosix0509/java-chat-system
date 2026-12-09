@@ -270,6 +270,7 @@ class GroupChatIT {
 
         var ack = send(owner, groupId, "g1", "hello group");
         assertEquals(owner.id(), ack.path("senderId").asLong());
+        assertEquals("owner", ack.path("senderUsername").asText());
         assertEquals(groupId, ack.path("conversationId").asLong());
         assertEquals("g1", ack.path("clientMessageId").asText());
         assertEquals(ack, bobEvents.poll(5, TimeUnit.SECONDS));
@@ -304,6 +305,9 @@ class GroupChatIT {
         var bobEvents = groupEvents(bob);
         var danaEvents = groupEvents(dana);
         var scope = Protocol.object().put("conversationId", groupId);
+        var previous = send(bob, groupId, "before-departure", "hello before leaving");
+        assertEquals(previous, ownerEvents.poll(5, TimeUnit.SECONDS));
+        assertEquals(previous, danaEvents.poll(5, TimeUnit.SECONDS));
 
         request(owner.wire(), "GROUP_REMOVE_MEMBER", scope.deepCopy().put("userId", bob.id()));
         assertGroupChange(bobEvents, groupId, "REMOVE", bob.id());
@@ -319,6 +323,9 @@ class GroupChatIT {
             assertEquals("FORBIDDEN", failure(() -> send(former, groupId, "after-departure", "hi")));
             assertEquals("FORBIDDEN", failure(() -> request(former.wire(), "CHAT_HISTORY", scope)));
         }
+        var history = request(owner.wire(), "CHAT_HISTORY", scope).path("messages");
+        assertEquals(previous.path("messageId"), history.path(0).path("messageId"));
+        assertEquals("bob", history.path(0).path("senderUsername").asText());
 
         var ownerMessages = new LinkedBlockingQueue<JsonNode>();
         owner.wire().onEvent(event -> {
@@ -328,7 +335,7 @@ class GroupChatIT {
         assertEquals(ack, ownerMessages.poll(5, TimeUnit.SECONDS));
         assertNull(bobEvents.poll(300, TimeUnit.MILLISECONDS));
         assertNull(danaEvents.poll(300, TimeUnit.MILLISECONDS));
-        assertEquals(1, count("SELECT count(*) FROM messages WHERE conversation_id=" + groupId));
+        assertEquals(2, count("SELECT count(*) FROM messages WHERE conversation_id=" + groupId));
     }
 
     private void assertGroupChange(LinkedBlockingQueue<JsonNode> events, long groupId, String type, long userId)
