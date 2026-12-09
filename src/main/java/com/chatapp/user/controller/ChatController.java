@@ -37,11 +37,11 @@ import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.ListView;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
-import javafx.scene.layout.VBox;
 import javafx.application.Platform;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
@@ -136,6 +136,8 @@ public class ChatController implements AutoCloseable {
 
     @FXML
     private void initialize() {
+        searchStatus.visibleProperty().bind(searchStatus.textProperty().isNotEmpty());
+        searchStatus.managedProperty().bind(searchStatus.visibleProperty());
         messageList.setItems(items);
         messageList.getSelectionModel().setSelectionMode(javafx.scene.control.SelectionMode.MULTIPLE);
         searchResults.setCellFactory(list -> new javafx.scene.control.ListCell<>() {
@@ -746,8 +748,8 @@ public class ChatController implements AutoCloseable {
 
         try {
             var loader = UserNavigator.createLoader(UserRoute.SPAM_REPORT.getFxmlPath());
-            VBox form = loader.load();
-            form.setPrefSize(500, VBox.USE_COMPUTED_SIZE);
+            ScrollPane form = loader.load();
+            form.setPrefViewportWidth(500);
 
             Stage popup = new Stage();
             popup.initOwner(messageList.getScene().getWindow());

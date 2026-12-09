@@ -1,0 +1,354 @@
+/* Authenticated user workspace */
+.portal-root,
+.portal-chat,
+.portal-scroll,
+.portal-scroll > .viewport,
+.portal-content .profile-root,
+.portal-content .profile-scroll,
+.portal-content .profile-scroll > .viewport {
+    -fx-background-color: -workspace-background;
+}
+
+.portal-root {
+    -fx-accent: -brand-orange;
+    -fx-focus-color: -brand-orange;
+    -fx-faint-focus-color: -brand-orange-soft;
+}
+
+.portal-top {
+    -fx-background-color: -surface;
+    -fx-border-color: transparent transparent -border transparent;
+}
+
+.portal-nav {
+    -fx-padding: 12 24;
+}
+
+.portal-nav .button,
+.portal-nav .menu-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 8px;
+    -fx-border-color: transparent;
+    -fx-border-radius: 8px;
+    -fx-cursor: hand;
+    -fx-font-weight: bold;
+    -fx-text-fill: #514945;
+}
+
+.portal-nav .button {
+    -fx-padding: 8 12;
+}
+
+.portal-nav .menu-button > .label {
+    -fx-text-fill: #514945;
+}
+
+.portal-nav .button:hover,
+.portal-nav .menu-button:hover,
+.portal-nav .menu-button:showing {
+    -fx-background-color: #F7F4F1;
+}
+
+.portal-nav .button:current,
+.portal-nav .menu-button:current {
+    -fx-background-color: -brand-orange-soft;
+    -fx-text-fill: #9C3F00;
+}
+
+.portal-nav .menu-button:current > .label {
+    -fx-text-fill: #9C3F00;
+}
+
+.portal-nav .portal-account {
+    -fx-border-color: -border;
+}
+
+.portal-nav .button:focused,
+.portal-nav .menu-button:focused {
+    -fx-border-color: -brand-orange;
+}
+
+.portal-logout > .label {
+    -fx-text-fill: #B42318;
+}
+
+.portal-logout:focused > .label {
+    -fx-text-fill: -text-primary;
+}
+
+.portal-status {
+    -fx-padding: 0 24 10;
+    -fx-text-fill: -text-muted;
+}
+
+.portal-content > .portal-page {
+    -fx-background-insets: 8;
+    -fx-border-insets: 8;
+}
+
+.portal-form-host {
+    -fx-padding: 20 24;
+}
+
+.portal-scroll > .scroll-bar:vertical {
+    -fx-background-color: transparent;
+}
+
+.portal-scroll > .scroll-bar:vertical > .thumb {
+    -fx-background-color: #D8D3D0;
+    -fx-background-insets: 2px 3px;
+    -fx-background-radius: 6px;
+}
+
+.portal-page,
+.portal-panel {
+    -fx-padding: 24;
+    -fx-background-color: #FAF9F9;
+    -fx-background-radius: 16px;
+    -fx-border-color: -border;
+    -fx-border-radius: 16px;
+}
+
+.portal-content {
+    -fx-padding: 12;
+}
+
+.portal-title,
+.portal-panel-title {
+    -fx-font-weight: bold;
+    -fx-text-fill: -text-primary;
+}
+
+.portal-title {
+    -fx-font-size: 22px;
+}
+
+.portal-panel-title {
+    -fx-font-size: 16px;
+}
+
+.portal-hint {
+    -fx-text-fill: -text-muted;
+}
+
+.portal-page .button,
+.portal-panel .button,
+.portal-page .text-field,
+.portal-panel .text-field,
+.portal-page .text-area,
+.portal-page .combo-box {
+    -fx-background-color: -surface;
+    -fx-background-insets: 0;
+    -fx-background-radius: 8px;
+    -fx-border-color: -muted-border;
+    -fx-border-radius: 8px;
+    -fx-text-fill: -text-primary;
+}
+
+.portal-page .button,
+.portal-panel .button {
+    -fx-min-height: 34px;
+    -fx-padding: 5 10;
+    -fx-cursor: hand;
+}
+
+.portal-page .button:hover,
+.portal-panel .button:hover {
+    -fx-background-color: #F7F4F1;
+}
+
+.portal-page .portal-primary,
+.portal-panel .portal-primary {
+    -fx-background-color: -brand-orange;
+    -fx-border-color: transparent;
+    -fx-font-weight: bold;
+    -fx-text-fill: #2B1606;
+}
+
+.portal-page .portal-primary:hover,
+.portal-panel .portal-primary:hover {
+    -fx-background-color: -brand-orange-dark;
+}
+
+.portal-page .portal-danger,
+.portal-panel .portal-danger {
+    -fx-text-fill: #B42318;
+}
+
+.portal-page .portal-danger:hover,
+.portal-panel .portal-danger:hover {
+    -fx-background-color: #FFF1EE;
+}
+
+.portal-page .text-field,
+.portal-panel .text-field,
+.portal-page .combo-box {
+    -fx-min-height: 36px;
+    -fx-font-size: 13px;
+    -fx-prompt-text-fill: -text-muted;
+}
+
+.portal-page .text-area .content {
+    -fx-background-color: -surface;
+    -fx-background-radius: 7px;
+}
+
+.portal-page .text-input:focused,
+.portal-panel .text-input:focused,
+.portal-page .combo-box:focused,
+.portal-page .button:focused,
+.portal-panel .button:focused {
+    -fx-border-color: #AD4800;
+}
+
+.portal-page .table-view,
+.portal-page .list-view,
+.portal-panel .table-view,
+.portal-panel .list-view {
+    -fx-background-color: -surface;
+    -fx-background-insets: 0;
+    -fx-background-radius: 8px;
+    -fx-border-color: -border;
+    -fx-border-radius: 8px;
+    -fx-padding: 1;
+}
+
+.portal-page .table-view .column-header-background,
+.portal-panel .table-view .column-header-background {
+    -fx-background-color: #F1EEEB;
+    -fx-background-radius: 7px 7px 0 0;
+}
+
+.portal-page .table-view .column-header,
+.portal-panel .table-view .column-header,
+.portal-page .table-view .filler,
+.portal-panel .table-view .filler {
+    -fx-background-color: transparent;
+    -fx-padding: 6 4;
+}
+
+.portal-page .table-cell,
+.portal-panel .table-cell {
+    -fx-padding: 8 10;
+}
+
+.portal-page .table-row-cell:filled,
+.portal-panel .table-row-cell:filled {
+    -fx-background-color: -surface;
+    -fx-border-color: transparent transparent -border transparent;
+}
+
+.portal-page .table-row-cell:filled:hover,
+.portal-panel .table-row-cell:filled:hover,
+.portal-page .list-cell:filled:hover,
+.portal-panel .list-cell:filled:hover {
+    -fx-background-color: #F7F4F1;
+}
+
+.portal-page .table-row-cell:filled:selected,
+.portal-panel .table-row-cell:filled:selected,
+.portal-page .list-cell:filled:selected,
+.portal-panel .list-cell:filled:selected {
+    -fx-background-color: -brand-orange-soft;
+    -fx-text-background-color: -text-primary;
+}
+
+.portal-page .table-row-cell:filled:selected .table-cell,
+.portal-panel .table-row-cell:filled:selected .table-cell {
+    -fx-text-fill: -text-primary;
+}
+
+.portal-chat {
+    -fx-padding: 4;
+}
+
+.portal-panel {
+    -fx-padding: 12;
+    -fx-background-color: -surface;
+}
+
+.portal-chat .chat-header-name {
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -text-primary;
+}
+
+.portal-chat .chat-header-status,
+.portal-chat .placeholder .label {
+    -fx-font-size: 13px;
+    -fx-text-fill: -text-muted;
+}
+
+.portal-chat .conversation-list .list-cell {
+    -fx-padding: 10;
+    -fx-background-insets: 1 3;
+    -fx-background-radius: 7px;
+}
+
+.portal-chat .conversation-list .list-cell:filled {
+    -fx-cursor: hand;
+}
+
+.portal-chat .chat-message-view,
+.portal-chat .chat-message-view .list-cell {
+    -fx-background-color: -workspace-background;
+}
+
+.portal-chat .chat-message-view .list-cell {
+    -fx-padding: 5 10;
+    -fx-background-radius: 7px;
+    -fx-border-color: transparent;
+    -fx-border-radius: 7px;
+    -fx-border-width: 1;
+}
+
+.portal-chat .chat-message-view .list-cell:filled:selected {
+    -fx-background-color: -brand-orange-soft;
+    -fx-border-color: -brand-orange;
+}
+
+.portal-chat .chat-bubble-in,
+.portal-chat .chat-bubble-out {
+    -fx-background-radius: 12px;
+    -fx-padding: 8 12;
+    -fx-text-fill: -text-primary;
+}
+
+.portal-chat .chat-bubble-out {
+    -fx-background-color: #FFDDBF;
+}
+
+.portal-chat .chat-message-input {
+    -fx-padding: 0 10;
+}
+
+.portal-chat .chat-send-button,
+.portal-chat .chat-icon-button {
+    -fx-min-width: 36px;
+    -fx-min-height: 36px;
+    -fx-padding: 0;
+}
+
+.portal-chat .chat-send-button .ikonli-font-icon {
+    -fx-icon-color: #2B1606;
+}
+
+.portal-chat .tab-header-background {
+    -fx-background-color: #F7F4F1;
+    -fx-background-radius: 8px;
+}
+
+.portal-chat .tab-pane .tab {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 6px;
+}
+
+.portal-chat .tab-pane .tab:selected {
+    -fx-background-color: -brand-orange-soft;
+}
+
+.portal-chat .tab:selected .tab-label {
+    -fx-text-fill: #9C3F00;
+    -fx-font-weight: bold;
+}

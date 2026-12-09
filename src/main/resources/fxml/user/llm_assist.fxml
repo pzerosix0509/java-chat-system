@@ -1,30 +1,38 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <?import java.net.URL?>
-<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.TextArea?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.VBox?>
-<VBox xmlns:fx="http://javafx.com/fxml/1" xmlns="http://javafx.com/javafx/21"
-      fx:controller="com.chatapp.user.controller.LlmAssistController" spacing="14"
-      styleClass="chat-root" prefWidth="900" prefHeight="700">
-    <padding><Insets top="32" right="48" bottom="32" left="48"/></padding>
-    <Label text="Trợ lý chat AI" styleClass="auth-title"/>
-    <Label text="Nhập nội dung để chỉnh sửa hoặc nhận gợi ý trả lời. Kết quả chỉ được chèn vào ô soạn khi bạn xác nhận." wrapText="true"/>
-    <Label text="Tin nhắn cần hỗ trợ"/>
-    <TextArea fx:id="inputArea" promptText="Nhập tin nhắn..." prefRowCount="7" wrapText="true"/>
-    <HBox spacing="10">
-        <Button fx:id="rewriteButton" text="Chỉnh sửa câu" onAction="#handleRewrite"/>
-        <Button fx:id="suggestButton" text="Gợi ý trả lời" onAction="#handleSuggest"/>
-        <Button fx:id="clearButton" text="Xóa" onAction="#handleClear"/>
-    </HBox>
-    <Label fx:id="statusLabel" wrapText="true"/>
-    <Label text="Kết quả"/>
-    <TextArea fx:id="outputArea" editable="false" prefRowCount="9" wrapText="true" VBox.vgrow="ALWAYS"/>
-    <HBox spacing="10">
-        <Button fx:id="useButton" text="Dùng kết quả" onAction="#handleUseResult"/>
-        <Button fx:id="copyButton" text="Sao chép" onAction="#handleCopy"/>
-    </HBox>
-    <stylesheets><URL value="@../../css/common.css"/><URL value="@../../css/user.css"/></stylesheets>
-</VBox>
+<ScrollPane xmlns:fx="http://javafx.com/fxml/1" xmlns="http://javafx.com/javafx/21"
+            fx:controller="com.chatapp.user.controller.LlmAssistController"
+            fitToWidth="true" hbarPolicy="NEVER" styleClass="portal-scroll">
+    <StackPane alignment="TOP_CENTER" styleClass="portal-form-host">
+        <VBox spacing="12" maxWidth="760" styleClass="portal-page">
+            <Label text="Trợ lý chat AI" styleClass="portal-title"/>
+            <Label text="Nhập nội dung để chỉnh sửa hoặc nhận gợi ý trả lời. Kết quả chỉ được chèn vào ô soạn khi bạn xác nhận." wrapText="true" styleClass="portal-hint"/>
+            <Label text="Tin nhắn cần hỗ trợ"/>
+            <TextArea fx:id="inputArea" promptText="Nhập tin nhắn..." prefRowCount="7" wrapText="true"/>
+            <HBox spacing="10">
+                <Button fx:id="rewriteButton" text="Chỉnh sửa câu" onAction="#handleRewrite" styleClass="portal-primary"/>
+                <Button fx:id="suggestButton" text="Gợi ý trả lời" onAction="#handleSuggest"/>
+                <Button fx:id="clearButton" text="Xóa" onAction="#handleClear"/>
+            </HBox>
+            <Label fx:id="statusLabel" wrapText="true" styleClass="portal-hint"/>
+            <Label text="Kết quả"/>
+            <TextArea fx:id="outputArea" editable="false" prefRowCount="9" wrapText="true"/>
+            <HBox spacing="10">
+                <Button fx:id="useButton" text="Dùng kết quả" onAction="#handleUseResult" styleClass="portal-primary"/>
+                <Button fx:id="copyButton" text="Sao chép" onAction="#handleCopy"/>
+            </HBox>
+        </VBox>
+    </StackPane>
+    <stylesheets>
+        <URL value="@../../css/common.css"/>
+        <URL value="@../../css/user.css"/>
+        <URL value="@../../css/portal.css"/>
+    </stylesheets>
+</ScrollPane>

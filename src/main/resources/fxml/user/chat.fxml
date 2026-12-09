@@ -10,73 +10,79 @@
 <?import javafx.scene.control.Tab?>
 <?import javafx.scene.control.TabPane?>
 <?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.FlowPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
 <?import org.kordamp.ikonli.javafx.FontIcon?>
 
-<HBox maxHeight="Infinity" maxWidth="Infinity" prefHeight="1024" prefWidth="1440" styleClass="chat-root" xmlns:fx="http://javafx.com/fxml/1" xmlns="http://javafx.com/javafx/21" fx:controller="com.chatapp.user.controller.ChatController">
+<HBox maxHeight="Infinity" maxWidth="Infinity" prefHeight="1024" prefWidth="1440" spacing="12" styleClass="portal-chat" xmlns:fx="http://javafx.com/fxml/1" xmlns="http://javafx.com/javafx/21" fx:controller="com.chatapp.user.controller.ChatController">
 
-    <VBox minWidth="200" prefWidth="290" styleClass="chat-left-panel" HBox.hgrow="NEVER">
-        <HBox alignment="CENTER_LEFT" prefHeight="58" styleClass="chat-left-header">
-            <padding><Insets left="26" right="12" top="12" /></padding>
-            <Label styleClass="chat-brand" text="Tin nhắn" HBox.hgrow="ALWAYS" />
+    <VBox minWidth="206" prefWidth="238" spacing="10" styleClass="chat-left-panel,portal-panel" HBox.hgrow="NEVER">
+        <HBox alignment="CENTER_LEFT" spacing="8">
+            <Label styleClass="portal-panel-title" text="Hội thoại" />
+            <Region HBox.hgrow="ALWAYS" />
             <Button accessibleText="Quản lý nhóm" focusTraversable="false" onAction="#openGroups" prefHeight="26" prefWidth="26" styleClass="chat-icon-button">
                 <graphic><FontIcon iconLiteral="fas-users" iconSize="16" /></graphic>
             </Button>
         </HBox>
-        <Button text="Làm mới hội thoại" onAction="#refreshConversations" />
+        <Button text="Làm mới hội thoại" onAction="#refreshConversations" maxWidth="Infinity" />
         <ListView fx:id="conversationList" styleClass="conversation-list" VBox.vgrow="ALWAYS">
             <placeholder><Label text="Chưa có hội thoại." wrapText="true" /></placeholder>
         </ListView>
     </VBox>
 
-    <VBox minWidth="0" prefWidth="720" styleClass="chat-center-panel" HBox.hgrow="ALWAYS">
-        <HBox alignment="CENTER_LEFT" fillHeight="false" prefHeight="61" spacing="16" styleClass="chat-header">
-            <padding><Insets left="24" right="20" /></padding>
-            <VBox spacing="2" minWidth="0">
-                <Label fx:id="peerName" styleClass="chat-header-name" text="Chưa chọn hội thoại" />
+    <VBox minWidth="0" prefWidth="720" spacing="10" styleClass="chat-center-panel,portal-panel" HBox.hgrow="ALWAYS">
+        <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
+            <VBox spacing="3" minWidth="0" HBox.hgrow="ALWAYS">
+                <Label fx:id="peerName" styleClass="chat-header-name" text="Chưa chọn hội thoại" wrapText="true" />
                 <Label fx:id="conversationStatus" styleClass="chat-header-status" text="Chưa mở hội thoại." wrapText="true" />
             </VBox>
-            <Region HBox.hgrow="ALWAYS" />
             <Button fx:id="viewProfileButton" accessibleText="Xem hồ sơ" focusTraversable="false" onAction="#openProfile" prefHeight="26" prefWidth="26" styleClass="chat-icon-button">
                 <graphic><FontIcon iconLiteral="fas-info-circle" iconSize="16" /></graphic>
             </Button>
             <Button text="Tìm tin nhắn" onAction="#showSearch" />
-            <Button fx:id="reportSpamButton" text="Báo cáo spam" onAction="#reportSpam" />
+            <Button fx:id="reportSpamButton" text="Báo cáo spam" onAction="#reportSpam" styleClass="portal-danger" />
         </HBox>
 
         <HBox spacing="8">
             <Button fx:id="loadOlderButton" text="Tải tin cũ hơn" onAction="#loadOlder" />
             <Button fx:id="unlockGroupButton" text="Mở khóa nhóm" onAction="#unlockGroup" />
         </HBox>
-        <ListView fx:id="messageList" styleClass="chat-message-view" VBox.vgrow="ALWAYS" />
+        <ListView fx:id="messageList" styleClass="chat-message-view" VBox.vgrow="ALWAYS">
+            <placeholder><Label text="Chưa có tin nhắn." /></placeholder>
+        </ListView>
 
-        <HBox alignment="CENTER_LEFT" fillHeight="false" prefHeight="60" spacing="10" styleClass="chat-input-bar">
-            <padding><Insets left="26" right="20" /></padding>
-            <TextField fx:id="messageInput" maxWidth="Infinity" onAction="#sendMessage" prefHeight="51.0" promptText="Nhập tin nhắn…" styleClass="chat-message-input" HBox.hgrow="ALWAYS" />
-            <Button fx:id="sendButton" focusTraversable="false" onAction="#sendMessage" prefHeight="30" prefWidth="30" styleClass="chat-send-button">
+        <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
+            <TextField fx:id="messageInput" maxWidth="Infinity" onAction="#sendMessage" promptText="Nhập tin nhắn…" styleClass="chat-message-input" HBox.hgrow="ALWAYS" />
+            <Button fx:id="sendButton" accessibleText="Gửi tin nhắn" focusTraversable="false" onAction="#sendMessage" styleClass="chat-send-button,portal-primary">
                 <graphic><FontIcon iconLiteral="fas-paper-plane" iconSize="14" /></graphic>
             </Button>
         </HBox>
-        <HBox fx:id="directActions" spacing="8" styleClass="chat-input-bar"><Button text="Xóa tin đã chọn" onAction="#hideSelected"/><Button text="Xóa toàn bộ lịch sử" onAction="#clearHistory"/><Button text="Trợ lý AI"/></HBox>
+        <FlowPane fx:id="directActions" hgap="8" vgap="6">
+            <Button text="Xóa tin đã chọn" onAction="#hideSelected" styleClass="portal-danger" />
+            <Button text="Xóa toàn bộ lịch sử" onAction="#clearHistory" styleClass="portal-danger" />
+            <Button text="Trợ lý AI" />
+        </FlowPane>
     </VBox>
 
-    <VBox minWidth="250" prefWidth="291" styleClass="chat-right-panel" HBox.hgrow="NEVER">
-        <padding><Insets bottom="16" left="12" right="12" top="24" /></padding>
+    <VBox minWidth="268" prefWidth="280" spacing="10" styleClass="chat-right-panel,portal-panel" HBox.hgrow="NEVER">
+        <Label text="Công cụ hội thoại" styleClass="portal-panel-title" />
         <TabPane fx:id="conversationTools" tabClosingPolicy="UNAVAILABLE" VBox.vgrow="ALWAYS">
             <tabs>
                 <Tab fx:id="membersTab" text="Thành viên">
                     <fx:include fx:id="groupSettings" source="group_settings.fxml" />
                 </Tab>
                 <Tab fx:id="searchTab" text="Tìm kiếm">
-                    <VBox spacing="6">
+                    <VBox spacing="8">
                         <padding><Insets top="8" /></padding>
                         <TextField fx:id="searchInput" promptText="Tìm chuỗi trong tin nhắn" onAction="#searchMessages" />
                         <CheckBox fx:id="searchAll" text="Tất cả chat riêng" selected="true" />
-                        <Button fx:id="searchButton" text="Tìm kiếm" onAction="#searchMessages" />
-                        <Label fx:id="searchStatus" wrapText="true" />
-                        <ListView fx:id="searchResults" VBox.vgrow="ALWAYS" />
+                        <Button fx:id="searchButton" text="Tìm kiếm" onAction="#searchMessages" styleClass="portal-primary" />
+                        <Label fx:id="searchStatus" wrapText="true" styleClass="portal-hint" />
+                        <ListView fx:id="searchResults" VBox.vgrow="ALWAYS">
+                            <placeholder><Label text="Chưa có kết quả tìm kiếm." wrapText="true" /></placeholder>
+                        </ListView>
                         <Button fx:id="openSearchResultButton" text="Đi tới tin đã chọn" onAction="#openSearchResult" />
                         <Button fx:id="searchMore" text="Tải thêm kết quả" onAction="#loadSearchPage" disable="true" />
                     </VBox>
@@ -89,5 +95,6 @@
         <URL value="@../../css/common.css" />
         <URL value="@../../css/user.css" />
         <URL value="@../../css/chat.css" />
+        <URL value="@../../css/portal.css" />
     </stylesheets>
 </HBox>

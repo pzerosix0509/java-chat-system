@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <?import java.net.URL?>
-<?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.TableColumn?>
@@ -10,16 +9,16 @@
 <?import javafx.scene.layout.VBox?>
 <VBox xmlns:fx="http://javafx.com/fxml/1" xmlns="http://javafx.com/javafx/21"
       fx:controller="com.chatapp.user.controller.GroupListController" spacing="14"
-      styleClass="chat-root" prefWidth="1100" prefHeight="800">
-    <padding><Insets top="32" right="48" bottom="32" left="48"/></padding>
-    <Label text="Nhóm chat" styleClass="auth-title"/>
+      styleClass="portal-page" maxWidth="1160">
+    <Label text="Nhóm chat" styleClass="portal-title"/>
     <HBox spacing="10">
         <TextField fx:id="filterField" promptText="Lọc theo tên nhóm" HBox.hgrow="ALWAYS"/>
         <Button fx:id="refreshButton" text="Làm mới" onAction="#handleRefresh"/>
-        <Button text="Mở / tạo khóa" onAction="#handleKeys"/><Button text="Sao lưu khóa" onAction="#handleBackup"/><Button fx:id="createButton" text="Tạo nhóm" onAction="#handleCreate"/>
+        <Button text="Mở / tạo khóa" onAction="#handleKeys"/><Button text="Sao lưu khóa" onAction="#handleBackup"/><Button fx:id="createButton" text="Tạo nhóm" onAction="#handleCreate" styleClass="portal-primary"/>
     </HBox>
-    <Label fx:id="statusLabel" wrapText="true"/>
+    <Label fx:id="statusLabel" wrapText="true" styleClass="portal-hint"/>
     <TableView fx:id="groupsTable" VBox.vgrow="ALWAYS">
+        <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN"/></columnResizePolicy>
         <columns>
             <TableColumn fx:id="nameColumn" text="Tên nhóm" prefWidth="300"/>
             <TableColumn fx:id="createdColumn" text="Thời gian tạo" prefWidth="220"/>
@@ -28,8 +27,8 @@
         </columns>
         <placeholder><Label text="Chưa có nhóm chat"/></placeholder>
     </TableView>
-    <Button fx:id="openChatButton" text="Mở chat" onAction="#handleOpenChat"/>
+    <Button fx:id="openChatButton" text="Mở chat" onAction="#handleOpenChat" styleClass="portal-primary"/>
     <stylesheets>
-        <URL value="@../../css/common.css"/><URL value="@../../css/user.css"/><URL value="@../../css/chat.css"/>
+        <URL value="@../../css/common.css"/><URL value="@../../css/user.css"/><URL value="@../../css/portal.css"/>
     </stylesheets>
 </VBox>
