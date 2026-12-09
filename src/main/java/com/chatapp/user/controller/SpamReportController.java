@@ -24,6 +24,7 @@ public final class SpamReportController {
     private final UserSession session = UserSession.instance();
     private ReportSpamService reports;
     private boolean submitting;
+    private boolean modal;
 
     @FXML
     private void initialize() {
@@ -39,6 +40,14 @@ public final class SpamReportController {
         var transport = session.transport();
         reports = transport == null ? null : new ReportSpamService(session);
         if (transport == null) statusLabel.setText("Phiên đăng nhập không còn hiệu lực.");
+    }
+
+    void onShowForUser(String username) {
+        modal = true;
+        reportedUsernameField.setText(username);
+        reportedUsernameField.setDisable(true);
+        cancelButton.setCancelButton(true);
+        onShow();
     }
 
     @FXML
@@ -67,6 +76,11 @@ public final class SpamReportController {
                 return;
             }
             statusLabel.setText("Đã gửi báo cáo #" + reportId + ". Cảm ơn bạn.");
+            if (modal) {
+                submitButton.setDisable(true);
+                cancelButton.setText("Đóng");
+                return;
+            }
             reportedUsernameField.clear();
             detailsArea.clear();
             reasonComboBox.getSelectionModel().selectFirst();
@@ -75,6 +89,10 @@ public final class SpamReportController {
 
     @FXML
     private void handleCancel() {
+        if (modal) {
+            cancelButton.getScene().getWindow().hide();
+            return;
+        }
         reportedUsernameField.clear();
         detailsArea.clear();
         reasonComboBox.getSelectionModel().selectFirst();

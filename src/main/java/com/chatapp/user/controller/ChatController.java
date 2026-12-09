@@ -25,6 +25,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
+import javafx.scene.layout.VBox;
 import javafx.application.Platform;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
@@ -49,6 +50,7 @@ public class ChatController implements AutoCloseable {
     private final java.util.List<AutoCloseable> subscriptions = new java.util.ArrayList<>();
     private boolean closed;
     private Stage profilePopup;
+    private Stage spamReportPopup;
     @FXML private TextField searchInput;
     @FXML private javafx.scene.control.CheckBox searchAll;
     @FXML private ListView<ChatMessageView> searchResults;
@@ -270,6 +272,9 @@ public class ChatController implements AutoCloseable {
         if (profilePopup != null) {
             profilePopup.close();
         }
+        if (spamReportPopup != null) {
+            spamReportPopup.close();
+        }
         for (var subscription : subscriptions) { try { subscription.close(); } catch (Exception ignored) { } }
         subscriptions.clear();
         if (sessionListener != null) {
@@ -347,9 +352,7 @@ public class ChatController implements AutoCloseable {
             return;
         }
 
-        var peer = conversationList.getItems().stream()
-                .filter(row -> row.conversationId() == conversationId && row.peerId() > 0)
-                .findFirst();
+        var peer = findPeer(conversationId);
         if (peer.isEmpty()) {
             conversationStatus.setText("Không tìm thấy người bên kia hội thoại. Hãy làm mới danh sách hội thoại.");
             return;
@@ -374,6 +377,52 @@ public class ChatController implements AutoCloseable {
         } catch (IOException exception) {
             conversationStatus.setText("Không mở được hồ sơ: " + exception.getMessage());
         }
+    }
+
+    @FXML
+    private void reportSpam() {
+        if (closed || spamReportPopup != null || messageList.getScene() == null
+                || messageList.getScene().getWindow() == null) {
+            return;
+        }
+
+        long conversationId = presenter.conversationId();
+        if (conversationId <= 0) {
+            conversationStatus.setText("Hãy chọn một hội thoại để báo cáo spam.");
+            return;
+        }
+
+        var peer = findPeer(conversationId).filter(row -> !row.username().isBlank());
+        if (peer.isEmpty()) {
+            conversationStatus.setText("Không tìm thấy người bên kia hội thoại. Hãy làm mới danh sách hội thoại.");
+            return;
+        }
+
+        try {
+            var loader = UserNavigator.createLoader(UserRoute.SPAM_REPORT.getFxmlPath());
+            VBox form = loader.load();
+            form.setPrefSize(500, VBox.USE_COMPUTED_SIZE);
+
+            Stage popup = new Stage();
+            popup.initOwner(messageList.getScene().getWindow());
+            popup.initModality(Modality.WINDOW_MODAL);
+            popup.setTitle("Báo cáo spam");
+            popup.setScene(new Scene(form));
+            popup.setOnHidden(event -> spamReportPopup = null);
+
+            SpamReportController controller = loader.getController();
+            controller.onShowForUser(peer.get().username());
+            spamReportPopup = popup;
+            popup.show();
+        } catch (IOException exception) {
+            conversationStatus.setText("Không mở được biểu mẫu báo cáo spam: " + exception.getMessage());
+        }
+    }
+
+    private Optional<ChatService.Conversation> findPeer(long conversationId) {
+        return conversationList.getItems().stream()
+                .filter(row -> row.conversationId() == conversationId && row.peerId() > 0)
+                .findFirst();
     }
 
     private void navigate(UserRoute route, Node source) {
