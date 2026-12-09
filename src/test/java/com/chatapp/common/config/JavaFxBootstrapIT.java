@@ -19,6 +19,7 @@ import com.chatapp.user.navigation.UserRoute;
 import com.chatapp.user.service.FriendRequestService.Incoming;
 import com.chatapp.user.service.GroupService;
 import com.chatapp.user.session.UserSession;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.time.Duration;
@@ -40,6 +41,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TableView;
+import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
@@ -139,8 +141,9 @@ class JavaFxBootstrapIT {
     }
 
     @Test
-    void chatOpensPeerProfileWithoutReplacingConversation() throws Exception {
+    void chatOpensPeerProfileAndSpamReportWithoutReplacingConversation() throws Exception {
         var requestedFriend = new CompletableFuture<Long>();
+        var submittedReport = new CompletableFuture<JsonNode>();
         var router = new MessageRouter();
         router.register("HEARTBEAT", (payload, events) -> Protocol.object());
         router.register("AUTH_RESUME", (payload, events) -> Protocol.object());
@@ -159,6 +162,10 @@ class JavaFxBootstrapIT {
             requestedFriend.complete(payload.path("friendId").asLong());
             return Protocol.object().put("username", "bob").put("fullName", "Bob")
                     .put("email", "bob@example.test").put("gender", "OTHER");
+        });
+        router.register("REPORT_CREATE", (payload, events) -> {
+            submittedReport.complete(payload);
+            return Protocol.object().put("reportId", 42);
         });
 
         var loader = UserNavigator.createLoader(UserRoute.CHAT.getFxmlPath());
@@ -186,6 +193,7 @@ class JavaFxBootstrapIT {
 
                 var conversations = (ListView<?>) loader.getNamespace().get("conversationList");
                 var composer = (TextField) loader.getNamespace().get("messageInput");
+                var reportButton = (Button) loader.getNamespace().get("reportSpamButton");
                 awaitFx(() -> conversations.getItems().size() == 1);
                 onFxThread(() -> {
                     conversations.getSelectionModel().select(0);
@@ -206,6 +214,42 @@ class JavaFxBootstrapIT {
                     assertSame(loader.getRoot(), owner.get().getScene().getRoot());
                     assertEquals(0, conversations.getSelectionModel().getSelectedIndex());
                     assertEquals("Bản nháp", composer.getText());
+
+                    reportButton.fire();
+                    popup.set(Window.getWindows().stream()
+                            .filter(Stage.class::isInstance).map(Stage.class::cast)
+                            .filter(stage -> stage.getOwner() == owner.get()).findFirst().orElseThrow());
+                    assertEquals(Modality.WINDOW_MODAL, popup.get().getModality());
+                    var form = popup.get().getScene();
+                    var username = (TextField) form.lookup("#reportedUsernameField");
+                    assertEquals("bob", username.getText());
+                    assertTrue(username.isDisabled());
+                    ((Button) form.lookup("#cancelButton")).fire();
+                    assertFalse(popup.get().isShowing());
+
+                    reportButton.fire();
+                    popup.set(Window.getWindows().stream()
+                            .filter(Stage.class::isInstance).map(Stage.class::cast)
+                            .filter(stage -> stage.getOwner() == owner.get()).findFirst().orElseThrow());
+                    var reopenedForm = popup.get().getScene();
+                    ((TextArea) reopenedForm.lookup("#detailsArea")).setText("Tin nhắn rác");
+                    ((Button) reopenedForm.lookup("#submitButton")).fire();
+                });
+                var report = submittedReport.get(5, TimeUnit.SECONDS);
+                assertEquals("bob", report.path("reportedUsername").asText());
+                assertEquals("Tin nhắn rác", report.path("details").asText());
+                awaitFx(() -> ((Label) popup.get().getScene().lookup("#statusLabel")).getText().contains("#42"));
+                onFxThread(() -> {
+                    ((Button) popup.get().getScene().lookup("#cancelButton")).fire();
+                    assertFalse(popup.get().isShowing());
+                    assertSame(loader.getRoot(), owner.get().getScene().getRoot());
+                    assertEquals("Bản nháp", composer.getText());
+
+                    var standalone = UserNavigator.createLoader(UserRoute.SPAM_REPORT.getFxmlPath());
+                    standalone.load();
+                    var username = (TextField) standalone.getNamespace().get("reportedUsernameField");
+                    assertFalse(username.isDisabled());
+                    assertTrue(username.getText().isEmpty());
                 });
             } finally {
                 onFxThread(() -> {

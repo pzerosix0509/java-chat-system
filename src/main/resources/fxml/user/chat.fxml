@@ -44,7 +44,7 @@
                 <graphic><FontIcon iconLiteral="fas-info-circle" iconSize="16" /></graphic>
             </Button>
             <Button text="Tìm tin nhắn" onAction="#searchMessages" />
-            <Button text="Báo cáo spam" />
+            <Button fx:id="reportSpamButton" text="Báo cáo spam" onAction="#reportSpam" />
         </HBox>
 
         <Button text="Tải tin cũ hơn" onAction="#loadOlder" />
