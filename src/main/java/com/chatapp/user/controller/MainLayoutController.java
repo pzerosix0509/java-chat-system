@@ -12,6 +12,7 @@ import com.chatapp.user.auth.AuthResult;
 import com.chatapp.user.auth.ChatClientAuthGateway;
 import com.chatapp.user.navigation.UserNavigator;
 import com.chatapp.user.navigation.UserRoute;
+import com.chatapp.user.service.GroupService;
 import com.chatapp.user.session.UserSession;
 
 import javafx.application.Platform;
@@ -136,11 +137,6 @@ public class MainLayoutController {
     }
 
     @FXML
-    private void handleGroupSettings() {
-        showRoute(UserRoute.GROUP_SETTINGS);
-    }
-
-    @FXML
     private void handleSpamReport() {
         showRoute(UserRoute.SPAM_REPORT);
     }
@@ -198,8 +194,13 @@ public class MainLayoutController {
     }
 
     private void showRoute(UserRoute route, Object context) {
-        if (route == currentRoute && context == null) {
-            return;
+        if (route == currentRoute) {
+            if (route == UserRoute.CHAT && chat != null) {
+                if (context instanceof Long id) chat.openConversation(id);
+                if (context instanceof GroupService.Group group) chat.openGroup(group);
+                return;
+            }
+            if (context == null) return;
         }
         try {
             if (pageLifecycle != null) {
@@ -212,6 +213,7 @@ public class MainLayoutController {
             if (chat != null) {
                 chat.navigateWithinShell(this::navigateRoute);
                 if (context instanceof Long id) chat.openConversation(id);
+                if (context instanceof GroupService.Group group) chat.openGroup(group);
             }
             contentHost.getChildren().setAll(page);
             currentRoute = route;
@@ -238,22 +240,13 @@ public class MainLayoutController {
             }
             if (loader.getController() instanceof GroupListController groupListController) {
                 groupListController.setNavigation(this::navigateRoute);
-                groupListController.setOpenSettings(group -> showRoute(UserRoute.GROUP_SETTINGS, group));
-                groupListController.setOpenChat(group -> showRoute(UserRoute.GROUP_CHAT, group));
+                groupListController.setOpenChat(group -> showRoute(UserRoute.CHAT, group));
                 groupListController.onShow();
             }
             if (loader.getController() instanceof CreateGroupController createGroupController) {
                 createGroupController.setNavigation(this::navigateRoute);
                 if (context instanceof String username) createGroupController.setInitialMember(username);
                 createGroupController.onShow();
-            }
-            if (loader.getController() instanceof GroupSettingsController groupSettingsController) {
-                if (context instanceof com.chatapp.user.service.GroupService.Group group) groupSettingsController.setGroup(group);
-                groupSettingsController.onShow();
-            }
-            if (loader.getController() instanceof GroupChatController groupChatController) {
-                if (context instanceof com.chatapp.user.service.GroupService.Group group) groupChatController.setGroup(group);
-                groupChatController.onShow();
             }
             if (loader.getController() instanceof AutoCloseable closeable) pageLifecycle = closeable;
             if (loader.getController() instanceof FriendRequestsController friendRequestsController) {

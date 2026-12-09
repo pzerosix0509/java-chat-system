@@ -16,7 +16,7 @@ import com.chatapp.user.model.ChatMessageView.DeliveryState;
 import com.chatapp.user.session.UserSession;
 
 /**
- * UI-agnostic state for one direct conversation.
+ * UI-agnostic state for one conversation.
  *
  * <p>Pending sends, ACKs, pushed events and paged history are merged by
  * clientMessageId/messageId so one message never produces two bubbles. Async

@@ -8,8 +8,18 @@ import java.util.concurrent.CompletableFuture;
 
 /** Conversation discovery over the already authenticated transport. */
 public final class ChatService {
-    public record Conversation(long conversationId, long peerId, String username) {
-        @Override public String toString() { return "@" + username; }
+    public record Conversation(long conversationId, long peerId, String username, GroupService.Group group) {
+        public Conversation(long conversationId, long peerId, String username) {
+            this(conversationId, peerId, username, null);
+        }
+
+        public Conversation(GroupService.Group group) {
+            this(group.conversationId(), 0, "", group);
+        }
+
+        @Override public String toString() {
+            return group == null ? "@" + username : group.groupName() + " · Nhóm";
+        }
     }
     private final HeartbeatTask transport;
     public ChatService(HeartbeatTask transport) { this.transport = transport; }

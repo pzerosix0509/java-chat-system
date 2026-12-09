@@ -11,13 +11,11 @@ import com.chatapp.server.MessageRouter;
 import com.chatapp.user.UserApp;
 import com.chatapp.user.auth.AuthResult;
 import com.chatapp.user.controller.ChatController;
-import com.chatapp.user.controller.GroupChatController;
 import com.chatapp.user.controller.GroupListController;
-import com.chatapp.user.controller.GroupSettingsController;
+import com.chatapp.user.model.ChatMessageView;
 import com.chatapp.user.navigation.UserNavigator;
 import com.chatapp.user.navigation.UserRoute;
 import com.chatapp.user.service.FriendRequestService.Incoming;
-import com.chatapp.user.service.GroupService;
 import com.chatapp.user.session.UserSession;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.net.InetAddress;
@@ -38,8 +36,12 @@ import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
@@ -130,7 +132,6 @@ class JavaFxBootstrapIT {
                  UserRoute.SEARCH_USERS,
                  UserRoute.GROUPS,
                  UserRoute.CREATE_GROUP,
-                 UserRoute.GROUP_SETTINGS,
                  UserRoute.PROFILE,
                 UserRoute.CHANGE_PASSWORD
             )) {
@@ -155,7 +156,8 @@ class JavaFxBootstrapIT {
         });
         router.register("CHAT_HISTORY", (payload, events) -> {
             var response = Protocol.object();
-            response.putArray("messages");
+            response.putArray("messages").addObject().put("messageId", 1).put("conversationId", 7)
+                    .put("senderId", 2).put("text", "Tin nhắn của tôi").put("createdAt", "2026-12-01T10:00:00Z");
             return response;
         });
         router.register("FRIEND_PROFILE_GET", (payload, events) -> {
@@ -205,6 +207,8 @@ class JavaFxBootstrapIT {
                     assertEquals(Modality.WINDOW_MODAL, popup.get().getModality());
                 });
                 assertEquals(23L, requestedFriend.get(5, TimeUnit.SECONDS));
+                awaitFx(() -> owner.get().getScene().getRoot().lookupAll(".chat-bubble-out").stream()
+                        .anyMatch(node -> node instanceof Label bubble && "Tin nhắn của tôi".equals(bubble.getText())));
                 awaitFx(() -> popup.get().getScene().lookup("#displayNameLabel") instanceof Label name
                         && "Bob".equals(name.getText()));
                 onFxThread(() -> {
@@ -319,20 +323,28 @@ class JavaFxBootstrapIT {
     }
 
     @Test
-    void groupScreensRefreshWhenMembershipEndsAndWhenRestored() throws Exception {
+    void unifiedChatLoadsGroupsAndRefreshesMembershipActions() throws Exception {
         var joined = new AtomicBoolean(true);
         var admin = new AtomicBoolean(false);
+        var newMember = new AtomicBoolean(false);
         var peer = new CompletableFuture<MessageRouter.Events>();
+        var submittedReport = new CompletableFuture<JsonNode>();
         var router = new MessageRouter();
         router.register("HEARTBEAT", (payload, events) -> Protocol.object());
         router.register("AUTH_RESUME", (payload, events) -> Protocol.object());
+        router.register("CHAT_LIST", (payload, events) -> {
+            var response = Protocol.object();
+            response.putArray("conversations").addObject()
+                    .put("conversationId", 9).put("peerId", 4).put("username", "direct");
+            return response;
+        });
         router.register("GROUP_LIST", (payload, events) -> {
             peer.complete(events);
             var response = Protocol.object();
             var groups = response.putArray("groups");
             if (joined.get()) {
                 groups.addObject().put("conversationId", 7).put("groupName", "Study")
-                        .put("createdAt", "2026-12-01").put("memberCount", 2).put("creatorId", 1)
+                        .put("createdAt", "2026-12-01").put("memberCount", 3).put("creatorId", 1)
                         .put("creatorUsername", "owner").put("role", admin.get() ? "ADMIN" : "MEMBER")
                         .put("encrypted", false);
             }
@@ -346,22 +358,45 @@ class JavaFxBootstrapIT {
                     .put("role", "ADMIN").put("joinedAt", "2026-12-01").put("online", true);
             members.addObject().put("userId", 2).put("username", "bob").put("fullName", "Bob")
                     .put("role", admin.get() ? "ADMIN" : "MEMBER").put("joinedAt", "2026-12-01").put("online", true);
+            members.addObject().put("userId", 3).put("username", "eve").put("fullName", "Eve")
+                    .put("role", "MEMBER").put("joinedAt", "2026-12-01").put("online", false);
+            if (newMember.get()) {
+                members.addObject().put("userId", 6).put("username", "dana").put("fullName", "Dana")
+                        .put("role", "MEMBER").put("joinedAt", "2026-12-01").put("online", true);
+            }
             return response;
         });
         router.register("CHAT_HISTORY", (payload, events) -> {
             var response = Protocol.object();
-            response.putArray("messages").addObject().put("messageId", 1).put("conversationId", 7)
-                    .put("senderId", 1).put("text", "Hello").put("createdAt", "2026-12-01T10:00:00Z");
+            var messages = response.putArray("messages");
+            if (payload.path("conversationId").asLong() == 7) {
+                long before = payload.path("beforeMessageId").asLong();
+                if (before == 0) {
+                    messages.addObject().put("messageId", 39).put("conversationId", 7)
+                            .put("senderId", 5).put("senderUsername", "former").put("text", "Hello")
+                            .put("createdAt", "2026-12-01T10:00:00Z");
+                    messages.addObject().put("messageId", 40).put("conversationId", 7)
+                            .put("senderId", 1).put("text", "Hello from the owner")
+                            .put("createdAt", "2026-12-01T10:05:00Z");
+                } else if (before == 39) {
+                    messages.addObject().put("messageId", 10).put("conversationId", 7)
+                            .put("senderId", 3).put("text", "A hidden NEEDLE")
+                            .put("createdAt", "2026-12-01T09:00:00Z");
+                }
+            }
             return response;
+        });
+        router.register("REPORT_CREATE", (payload, events) -> {
+            submittedReport.complete(payload);
+            return Protocol.object().put("reportId", 42);
         });
 
         var listener = new ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"));
         int port = listener.getLocalPort();
         Duration timeout = Duration.ofSeconds(5);
-        var group = new GroupService.Group(7, "Study", "2026-12-01", 2, 1, "owner", "MEMBER", false);
         var list = UserNavigator.createLoader(UserRoute.GROUPS.getFxmlPath());
-        var settings = UserNavigator.createLoader(UserRoute.GROUP_SETTINGS.getFxmlPath());
-        var chat = UserNavigator.createLoader(UserRoute.GROUP_CHAT.getFxmlPath());
+        var chat = UserNavigator.createLoader(UserRoute.CHAT.getFxmlPath());
+        var stage = new AtomicReference<Stage>();
         var session = UserSession.instance();
         try (var server = new ChatServer(listener, router)) {
             var serving = CompletableFuture.runAsync(() -> {
@@ -374,34 +409,96 @@ class JavaFxBootstrapIT {
                     session.set(new AuthResult("test", 2, "bob", "Bob", "USER"));
                     session.attach(new HeartbeatTask(wire, "127.0.0.1", port, "test", timeout, 60));
                     list.load();
-                    chat.load();
-                    settings.load();
+                    var window = new Stage();
+                    stage.set(window);
+                    window.setScene(new Scene(chat.load(), 1100, 720));
+                    window.show();
                     list.<GroupListController>getController().onShow();
-                    var chatController = chat.<GroupChatController>getController();
-                    chatController.setGroup(group);
-                    chatController.onShow();
-                    var settingsController = settings.<GroupSettingsController>getController();
-                    settingsController.setGroup(group);
-                    settingsController.onShow();
                 });
 
                 var groupRows = (TableView<?>) list.getNamespace().get("groupsTable");
-                var members = (TableView<?>) settings.getNamespace().get("membersTable");
+                var conversations = (ListView<?>) chat.getNamespace().get("conversationList");
+                var tools = (TabPane) chat.getNamespace().get("conversationTools");
+                var membersTab = (Tab) chat.getNamespace().get("membersTab");
+                var searchTab = (Tab) chat.getNamespace().get("searchTab");
+                var members = (TableView<?>) membersTab.getContent().lookup("#membersTable");
                 var send = (Button) chat.getNamespace().get("sendButton");
-                var message = (TextField) chat.getNamespace().get("messageField");
-                var messages = (ListView<?>) chat.getNamespace().get("messagesList");
-                var leave = (Button) settings.getNamespace().get("leaveButton");
-                var promote = (Button) settings.getNamespace().get("promoteButton");
-                var status = (Label) chat.getNamespace().get("statusLabel");
+                var message = (TextField) chat.getNamespace().get("messageInput");
+                var messages = (ListView<?>) chat.getNamespace().get("messageList");
+                var leave = (Button) membersTab.getContent().lookup("#leaveButton");
+                var promote = (Button) membersTab.getContent().lookup("#promoteButton");
+                var results = (ListView<?>) chat.getNamespace().get("searchResults");
+                var status = (Label) chat.getNamespace().get("conversationStatus");
                 BooleanSupplier membershipEnded = () ->
-                        groupRows.getItems().isEmpty() && members.getItems().isEmpty()
+                        groupRows.getItems().isEmpty() && conversations.getItems().size() == 1 && members.getItems().isEmpty()
                         && send.isDisabled() && message.isDisabled() && leave.isDisabled()
                         && messages.getItems().isEmpty() && status.getText().contains("không còn là thành viên");
-                awaitFx(() -> groupRows.getItems().size() == 1 && members.getItems().size() == 2
-                        && !send.isDisabled() && !leave.isDisabled() && promote.isDisabled()
-                        && messages.getItems().size() == 1);
+                awaitFx(() -> conversations.getItems().size() == 2);
+                onFxThread(() -> {
+                    assertEquals("Study · Nhóm", conversations.getItems().getFirst().toString());
+                    assertEquals("@direct", conversations.getItems().getLast().toString());
+                    conversations.getSelectionModel().selectFirst();
+                });
+                awaitFx(() -> groupRows.getItems().size() == 1 && members.getItems().size() == 3
+                        && !send.isDisabled() && !leave.isDisabled() && messages.getItems().size() == 2);
+                awaitFx(() -> messages.lookupAll(".chat-sender").stream()
+                        .filter(node -> node instanceof Label label && label.isVisible())
+                        .map(node -> ((Label) node).getText()).toList().containsAll(List.of("@former", "@owner")));
+                onFxThread(() -> {
+                    assertEquals(membersTab, tools.getSelectionModel().getSelectedItem());
+                    tools.getSelectionModel().select(searchTab);
+                    assertFalse(((CheckBox) chat.getNamespace().get("searchAll")).isVisible());
+                    ((TextField) chat.getNamespace().get("searchInput")).setText("needle");
+                    ((Button) chat.getNamespace().get("searchButton")).fire();
+                });
+                awaitFx(() -> results.getItems().size() == 1);
+                onFxThread(() -> {
+                    assertEquals(10L, ((ChatMessageView) results.getItems().getFirst()).messageId());
+                    assertEquals(2, messages.getItems().size());
+                    results.getSelectionModel().selectFirst();
+                    ((Button) chat.getNamespace().get("openSearchResultButton")).fire();
+                });
+                awaitFx(() -> messages.getSelectionModel().getSelectedItem() instanceof ChatMessageView selected
+                        && selected.messageId() == 10L);
+                onFxThread(() -> {
+                    tools.getSelectionModel().select(membersTab);
+                    assertEquals(1, results.getItems().size());
+                    members.getSelectionModel().select(2);
+                    assertTrue(promote.isDisabled());
+                    ((Button) chat.getNamespace().get("reportSpamButton")).fire();
+                    var reportWindow = Window.getWindows().stream()
+                            .filter(Stage.class::isInstance).map(Stage.class::cast)
+                            .filter(window -> window.getOwner() == stage.get()).findFirst().orElseThrow();
+                    var form = reportWindow.getScene();
+                    var usernames = (ComboBox<?>) form.lookup("#reportedUsernameComboBox");
+                    assertTrue(usernames.isVisible());
+                    assertEquals(List.of("owner", "eve"), usernames.getItems());
+                    assertNull(usernames.getValue());
+                    usernames.getSelectionModel().select(1);
+                    ((Button) form.lookup("#submitButton")).fire();
+                    reportWindow.close();
+                });
+                assertEquals("eve", submittedReport.get(5, TimeUnit.SECONDS).path("reportedUsername").asText());
 
                 var bound = peer.get(5, TimeUnit.SECONDS);
+                newMember.set(true);
+                bound.send("CHAT_MESSAGE", Protocol.object().put("messageId", 41).put("conversationId", 7)
+                        .put("senderId", 6).put("text", "Hello from a new member")
+                        .put("createdAt", "2026-12-01T10:06:00Z"));
+                awaitFx(() -> messages.lookupAll(".chat-sender").stream()
+                        .anyMatch(node -> node instanceof Label name && name.isVisible() && "@dana".equals(name.getText())));
+                newMember.set(false);
+
+                onFxThread(() -> {
+                    conversations.getSelectionModel().selectLast();
+                    assertEquals(List.of(searchTab), tools.getTabs());
+                    assertTrue(results.getItems().isEmpty());
+                    assertEquals("@direct", ((Label) chat.getNamespace().get("peerName")).getText());
+                    assertTrue(messages.getItems().isEmpty());
+                    conversations.getSelectionModel().selectFirst();
+                });
+                awaitFx(() -> !send.isDisabled() && messages.getItems().size() == 2);
+
                 var event = Protocol.object().put("conversationId", 7).put("userId", 2);
                 for (String departure : List.of("REMOVE", "LEFT")) {
                     joined.set(false);
@@ -411,9 +508,13 @@ class JavaFxBootstrapIT {
                     joined.set(true);
                     admin.set(true);
                     bound.send("GROUP_CHANGED", event.deepCopy().put("change", "ADD"));
-                    awaitFx(() -> groupRows.getItems().size() == 1 && members.getItems().size() == 2
-                            && !send.isDisabled() && !leave.isDisabled() && !promote.isDisabled()
-                            && messages.getItems().size() == 1);
+                    awaitFx(() -> groupRows.getItems().size() == 1 && conversations.getItems().size() == 2
+                            && members.getItems().size() == 3 && !send.isDisabled() && !leave.isDisabled()
+                            && messages.getItems().size() == 2);
+                    onFxThread(() -> {
+                        members.getSelectionModel().select(2);
+                        assertFalse(promote.isDisabled());
+                    });
                 }
 
                 // If the event was missed offline, reconnect must still remove the group.
@@ -424,8 +525,8 @@ class JavaFxBootstrapIT {
                 onFxThread(() -> {
                     try {
                         if (list.getController() instanceof GroupListController controller) controller.close();
-                        if (settings.getController() instanceof GroupSettingsController controller) controller.close();
-                        if (chat.getController() instanceof GroupChatController controller) controller.close();
+                        if (chat.getController() instanceof ChatController controller) controller.close();
+                        if (stage.get() != null) stage.get().close();
                     } finally {
                         session.clear();
                     }

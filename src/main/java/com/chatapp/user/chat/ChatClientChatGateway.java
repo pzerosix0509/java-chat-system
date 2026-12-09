@@ -39,15 +39,26 @@ public final class ChatClientChatGateway implements ChatGateway {
     private final HeartbeatTask transport;
     private final boolean encrypted;
     private final GroupCryptoClient crypto;
+    private final long eventConversationId;
     private AutoCloseable subscription;
     private boolean eventBridgeRequested;
 
     public ChatClientChatGateway() {
-        this(false,UserSession.instance().crypto());
+        this(false, null, 0);
     }
 
-    public ChatClientChatGateway(boolean encrypted,GroupCryptoClient crypto) {
-        this.encrypted=encrypted;this.crypto=crypto;
+    public ChatClientChatGateway(boolean encrypted, GroupCryptoClient crypto) {
+        this(encrypted, crypto, 0);
+    }
+
+    public ChatClientChatGateway(long conversationId, GroupCryptoClient crypto) {
+        this(true, crypto, conversationId);
+    }
+
+    private ChatClientChatGateway(boolean encrypted, GroupCryptoClient crypto, long eventConversationId) {
+        this.encrypted = encrypted;
+        this.crypto = crypto;
+        this.eventConversationId = eventConversationId;
         transport = UserSession.instance().transport();
     }
 
@@ -128,11 +139,14 @@ public final class ChatClientChatGateway implements ChatGateway {
         if (eventBridgeRequested || closed.get()) return;
         eventBridgeRequested = true;
         if (transport != null) subscription = transport.onEvent(event -> {
-            if (MESSAGE_EVENT.equals(event.path("event").asText())) {
-                decodeMessage(event.path("payload"),0L).thenAccept(message -> {
-                    if(!closed.get())listeners.forEach(listener -> listener.accept(message));
-                });
-            }
+            if (!MESSAGE_EVENT.equals(event.path("event").asText()) || listeners.isEmpty()) return;
+            var payload = event.path("payload");
+            var messageNode = payload.has("message") ? payload.path("message") : payload;
+            if (eventConversationId > 0 && messageNode.path("conversationId").asLong() != eventConversationId) return;
+            if (encrypted != messageNode.hasNonNull("ciphertext")) return;
+            decodeMessage(payload, 0L).thenAccept(message -> {
+                if (!closed.get()) listeners.forEach(listener -> listener.accept(message));
+            });
         });
     }
 
@@ -186,7 +200,7 @@ public final class ChatClientChatGateway implements ChatGateway {
     private static ChatMessageView unreadable(JsonNode node,long conversation) {
         var safe=(ObjectNode)node.deepCopy();safe.remove("ciphertext");
         safe.put("text","[Không thể giải mã hoặc xác thực tin nhắn. Kiểm tra khóa danh tính.]");
-        return parseMessage(safe,conversation);
+        return parseMessage(safe, conversation, false);
     }
 
     static String failureMessage(Throwable failure) {
@@ -226,6 +240,10 @@ public final class ChatClientChatGateway implements ChatGateway {
     }
 
     static ChatMessageView parseMessage(JsonNode node, long fallbackConversationId) {
+        return parseMessage(node, fallbackConversationId, true);
+    }
+
+    private static ChatMessageView parseMessage(JsonNode node, long fallbackConversationId, boolean readable) {
         JsonNode message = node.has("message") ? node.path("message") : node;
         if(message.hasNonNull("ciphertext"))return unreadable(message,fallbackConversationId);
         long conversationId = message.hasNonNull("conversationId")
@@ -242,7 +260,9 @@ public final class ChatClientChatGateway implements ChatGateway {
             message.path("senderId").asLong(0L),
             message.has("text") ? message.path("text").asText("") : message.path("content").asText(""),
             instantOrEpoch(firstText(message, "createdAt", "sentAt")),
-            DeliveryState.SENT
+            DeliveryState.SENT,
+            firstText(message, "senderUsername"),
+            readable
         );
     }
 

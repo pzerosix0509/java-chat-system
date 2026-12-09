@@ -203,7 +203,7 @@ java-chat-system/
 | 9. Tìm người (username/tên, ẩn người đã block mình) | `SearchUsersController` | `search_users.fxml` |
 | 10. Báo cáo spam | `SpamReportController` | `spam_report.fxml` |
 | 11. Chat (realtime/offline/history/xóa/tìm kiếm/LLM) | `ChatController`, `ChatSearchController`, `LlmAssistController` | `chat.fxml`, `chat_search.fxml`, `llm_assist.fxml` |
-| 12. Nhóm chat (tạo/đổi tên/thêm/gán admin/xóa/chat/mã hóa) | `GroupListController`, `CreateGroupController`, `GroupChatController`, `GroupSettingsController` | `group_list.fxml`, `create_group.fxml`, `group_chat.fxml`, `group_settings.fxml` |
+| 12. Nhóm chat (tạo/đổi tên/thêm/gán admin/xóa/chat/mã hóa) | `GroupListController`, `CreateGroupController`, `ChatController`, `GroupSettingsController` | `group_list.fxml`, `create_group.fxml`, `chat.fxml`, `group_settings.fxml` |
 
 ---
 
