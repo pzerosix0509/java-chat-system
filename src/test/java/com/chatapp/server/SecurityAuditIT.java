@@ -265,6 +265,46 @@ class SecurityAuditIT {
         assertEquals(1, count("SELECT count(*) FROM llm_usage_logs WHERE status='FAILED' AND error_message='IllegalStateException'"));
     }
 
+    @Test void pendingLlmRequestDoesNotBlockTheChatSocket() throws Exception {
+        var providerStarted = new CountDownLatch(1);
+        var releaseProvider = new CountDownLatch(1);
+        var provider = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        provider.createContext("/", exchange -> {
+            try (exchange) {
+                providerStarted.countDown();
+                if (!releaseProvider.await(10, TimeUnit.SECONDS)) return;
+                byte[] body = "{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        provider.start();
+        try {
+            server.close();
+            serving.get(10, TimeUnit.SECONDS);
+            llmConfig = new com.chatapp.common.config.AppConfig.Llm(true, "test",
+                    "http://127.0.0.1:" + provider.getAddress().getPort(), "fixture", "fixture", 15);
+            startServer();
+            var user = register("alice");
+            var payload = Protocol.object().put("text", "fixture");
+            assertEquals("VALIDATION", failure(() -> request(user.wire(), "LLM_REWRITE", payload.deepCopy().put("mode", "other"))));
+            var pending = user.wire().request("LLM_REWRITE", payload, TIMEOUT);
+            assertTrue(providerStarted.await(5, TimeUnit.SECONDS));
+            user.wire().request("HEARTBEAT", Protocol.object(), TIMEOUT).get(5, TimeUnit.SECONDS);
+            assertFalse(pending.isDone());
+            assertEquals("LLM_BUSY", failure(() -> request(user.wire(), "LLM_REWRITE", payload)));
+            releaseProvider.countDown();
+            assertEquals("ok", pending.get(5, TimeUnit.SECONDS).at("/result/text").textValue());
+            assertEquals(1, count("SELECT count(*) FROM llm_usage_logs WHERE status='SUCCESS'"));
+        } finally {
+            releaseProvider.countDown();
+            provider.stop(0);
+        }
+    }
+
     @Test void llmFailuresStoreOnlyMetadataAndNeverLogProviderContent() throws Exception {
         String marker = "PRIVATE_PROVIDER_RESPONSE_MARKER";
         var body = new java.util.concurrent.atomic.AtomicReference<>("{\"choices\":[{\"message\":{\"content\":\"ok\"}}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2}}");

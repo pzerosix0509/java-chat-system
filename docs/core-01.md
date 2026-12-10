@@ -18,7 +18,7 @@ projects are excluded by Maven's standard source layout.
 | Logging | SLF4J 2.0.20, Logback 1.6.8 |
 | Password hashing | Password4j 1.8.4; Argon2id selected; production policy/hasher is #11 |
 | SMTP | Jakarta Mail implementation: Eclipse Angus 2.0.5 |
-| LLM HTTP | JDK HttpClient; provider/model configured later in #29 |
+| LLM HTTP | JDK HttpClient, OpenAI-compatible Chat Completions |
 | Tests | JUnit BOM/Jupiter 6.1.3 |
 | Launch plugins | JavaFX 0.0.8; Exec 3.6.3; Enforcer 3.6.3 |
 
@@ -82,6 +82,55 @@ Do not replace the committed samples with real credentials.
 - `config.llm()`: `llm.enabled`, provider, HTTP(S) base URL, model, API key and
   timeout (1–300 seconds). Required integration fields are checked when enabled.
 - `config.validateServer()`: validates DB, SMTP, LLM and password algorithm together.
+
+### Cấu hình và kiểm tra trợ lý chat
+
+Trên máy chủ có JavaFX, mở modal với file cấu hình ngoài repo. Dùng lại file
+`server.local.properties` của máy chủ hoặc tạo từ `release/server.example.properties`.
+
+```bash
+./mvnw -Pllm-config -Dapp.config=/path/to/server.local.properties compile javafx:run
+./mvnw -Pserver -Dapp.config=/path/to/server.local.properties compile exec:java
+```
+
+Trong modal, bật LLM rồi nhập provider, URL gốc, model và timeout. Cấu hình
+mẫu dùng [OpenAI GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini).
+Gateway khác cần hỗ trợ Chat Completions, Bearer authentication và
+`max_completion_tokens`. Ví dụ URL gốc `https://api.openai.com/v1` được nối thêm
+`/chat/completions`. URL đầy đủ kết thúc bằng `/chat/completions` cũng dùng được.
+Dùng HTTPS với provider từ xa.
+
+Nhập API key trong trường mật khẩu của modal để lưu vào file riêng của máy
+chủ, hoặc cấp `CHATAPP_LLM_API_KEY` riêng cho tiến trình máy chủ. Nếu đã có
+`OPENAI_API_KEY` và `OPENAI_API_URL` trong file `.env` tại thư mục chạy Maven,
+máy chủ và modal tự đọc hai biến này. Chọn model mà gateway đó
+cung cấp. Ví dụ, gateway dùng trong lần nghiệm thu issue #29 cung cấp
+`openai/gpt-oss-20b`.
+
+Biến môi trường được ưu tiên hơn `.env`, sau đó đến file cấu hình máy chủ.
+`CHATAPP_LLM_API_KEY` được ưu tiên hơn `OPENAI_API_KEY`. Modal giữ key ở nguồn
+đã cấu hình. Khởi động lại máy chủ với cùng cấu hình để áp dụng.
+
+Kiểm tra issue #29 với dữ liệu chat thử nghiệm và tài khoản provider thật.
+
+1. Trong một cuộc chat, soạn nháp rồi mở **Trợ lý AI** → **Lấy bản nháp** →
+   **Chỉnh câu**. Đợi kết quả và bấm **Chèn vào ô soạn**. Kiểm tra nội dung có
+   thể sửa và phía nhận chỉ thấy tin sau khi bấm gửi.
+2. Chọn tối đa 5 tin đã gửi trong lịch sử đang hiển thị, mở **Trợ lý AI** →
+   **Lấy tin đã chọn** → **Gợi ý trả lời**. Nội dung xem trước có giới hạn
+   4.000 ký tự. Lặp lại trong nhóm E2EE đã mở khóa, kiểm tra nút gọi bị từ
+   chối khi chưa xác nhận chia sẻ. Sửa nội dung rồi kiểm tra cần xác nhận lại.
+3. Dùng key thử không hợp lệ, cấu hình timeout ngắn hoặc dùng provider đang
+   bị giới hạn. Kiểm tra thông báo, nút **Thử lại** và gửi chat sau khi đóng
+   modal. Với PostgreSQL, đối chiếu `feature`, `provider`, `model_name`,
+   `input_tokens`, `output_tokens`, `status` và `error_message` trong
+   `llm_usage_logs`. `error_message` chứa mã lỗi hoặc loại ngoại lệ.
+
+Chạy `./mvnw -B -ntp clean verify` cho JUnit và JaCoCo. Thêm `-Pui-smoke`
+trên máy có màn hình để kiểm tra modal lưu cấu hình và luồng chat, gồm chọn
+ngữ cảnh, thử lại và chèn vào ô soạn. Các ca tự động dùng HTTP giả lập
+hoặc socket test. Đối chiếu ca nghiệm thu provider thật
+[TC-QALLM-001/002](testing/qa-00-cases.csv).
   Clients do not call this and do not need backend credentials.
 - `passwordAlgorithm()`: `argon2id` or `bcrypt`; defaults to Argon2id.
   Selection does not itself implement the AUTH password policy.

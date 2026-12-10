@@ -13,9 +13,10 @@ public final class ConfigCheck {
         if (Arrays.stream(args).anyMatch(arg -> !arg.equals("--server") && !arg.equals("--connect-db"))) {
             throw new ConfigurationException("Usage: ConfigCheck [--server] [--connect-db]");
         }
-        AppConfig config = ConfigLoader.load();
         boolean connect = Arrays.asList(args).contains("--connect-db");
-        if (connect || Arrays.asList(args).contains("--server")) {
+        boolean server = connect || Arrays.asList(args).contains("--server");
+        AppConfig config = server ? ConfigLoader.loadServer() : ConfigLoader.load();
+        if (server) {
             config.validateServer();
         }
         if (connect) {

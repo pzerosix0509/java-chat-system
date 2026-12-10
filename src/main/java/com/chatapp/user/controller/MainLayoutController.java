@@ -140,7 +140,7 @@ public class MainLayoutController {
 
     @FXML
     private void handleLlmAssist() {
-        showRoute(UserRoute.LLM_ASSIST);
+        if (chat == null || !chat.openLlmAssist()) showRoute(UserRoute.LLM_ASSIST);
     }
 
     @FXML

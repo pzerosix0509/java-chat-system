@@ -31,6 +31,39 @@ class ConfigLoaderTest {
     }
 
     @Test
+    void serverLoadsLlmSettingsFromDotEnvAndProcessEnvironmentTakesPriority() throws Exception {
+        Files.writeString(directory.resolve("config.properties"), """
+            llm.enabled=true
+            llm.provider=test
+            llm.model=test-model
+            """);
+        Files.writeString(directory.resolve(".env"), """
+            \uFEFFexport OPENAI_API_URL="https://example.test/v1" # provider
+            OPENAI_API_KEY='dot-env-key'
+            DB_PASSWORD=unrelated
+            """);
+
+        assertThrows(ConfigurationException.class, ConfigLoader.load(directory, null, Map.of())::llm);
+        var fileConfig = ConfigLoader.loadServer(directory, null, Map.of()).llm();
+        assertEquals("https://example.test/v1", fileConfig.endpoint());
+        assertEquals("dot-env-key", fileConfig.apiKey());
+
+        var processConfig = ConfigLoader.loadServer(directory, null, Map.of(
+            "OPENAI_API_URL", "https://override.test/v1", "OPENAI_API_KEY", "process-key")).llm();
+        assertEquals("https://override.test/v1", processConfig.endpoint());
+        assertEquals("process-key", processConfig.apiKey());
+        assertFalse(ConfigLoader.serverEnvironment(directory, Map.of()).containsKey("DB_PASSWORD"));
+    }
+
+    @Test
+    void dotEnvIsOptionalAndAnUnreadableFileHasASafeDiagnostic() throws Exception {
+        assertFalse(ConfigLoader.loadServer(directory, null, Map.of()).llm().enabled());
+        Files.createDirectory(directory.resolve(".env"));
+        assertEquals("Cannot read LLM configuration from .env", assertThrows(ConfigurationException.class,
+            () -> ConfigLoader.loadServer(directory, null, Map.of())).getMessage());
+    }
+
+    @Test
     void externalFileOverlaysDefaultsAndReadsUtf8() throws Exception {
         AppConfig config = load("server.port=9191\napp.language=Tiếng Việt\n");
         assertEquals(9191, config.server().port());

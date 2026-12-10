@@ -34,6 +34,7 @@
 
     <VBox minWidth="0" prefWidth="720" spacing="10" styleClass="chat-center-panel,portal-panel" HBox.hgrow="ALWAYS">
         <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
+            <Button fx:id="llmButton" text="Trợ lý AI" onAction="#openLlmAssist" />
             <VBox spacing="3" minWidth="0" HBox.hgrow="ALWAYS">
                 <Label fx:id="peerName" styleClass="chat-header-name" text="Chưa chọn hội thoại" wrapText="true" />
                 <Label fx:id="conversationStatus" styleClass="chat-header-status" text="Chưa mở hội thoại." wrapText="true" />
@@ -43,6 +44,7 @@
             </Button>
             <Button text="Tìm tin nhắn" onAction="#showSearch" />
             <Button fx:id="reportSpamButton" text="Báo cáo spam" onAction="#reportSpam" styleClass="portal-danger" />
+            <Button fx:id="blockUserButton" text="Chặn" onAction="#blockUser" styleClass="portal-danger" />
         </HBox>
 
         <HBox spacing="8">
@@ -62,7 +64,6 @@
         <FlowPane fx:id="directActions" hgap="8" vgap="6">
             <Button text="Xóa tin đã chọn" onAction="#hideSelected" styleClass="portal-danger" />
             <Button text="Xóa toàn bộ lịch sử" onAction="#clearHistory" styleClass="portal-danger" />
-            <Button text="Trợ lý AI" />
         </FlowPane>
     </VBox>
 

@@ -1,5 +1,6 @@
 package com.chatapp.common.config;
 
+import com.chatapp.common.llm.LlmLimits;
 import java.net.URI;
 import java.util.Properties;
 import java.util.Set;
@@ -49,6 +50,10 @@ public final class AppConfig {
     }
 
     public Llm llm() {
+        return readLlm(values);
+    }
+
+    static Llm readLlm(Properties values) {
         boolean enabled = ConfigValues.bool(values, "llm.enabled");
         String provider = values.getProperty("llm.provider", "").strip();
         String model = values.getProperty("llm.model", "").strip();
@@ -60,7 +65,8 @@ public final class AppConfig {
             try {
                 URI uri = URI.create(endpoint);
                 if (!("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()))
-                    || uri.getHost() == null || uri.getUserInfo() != null) {
+                    || uri.getHost() == null || uri.getUserInfo() != null
+                    || uri.getRawQuery() != null || uri.getRawFragment() != null) {
                     throw new IllegalArgumentException();
                 }
             } catch (IllegalArgumentException exception) {
@@ -70,7 +76,7 @@ public final class AppConfig {
         return new Llm(
             enabled, provider, endpoint, model,
             ConfigValues.secret(values, "llm.api.key", enabled),
-            ConfigValues.integer(values, "llm.timeout.seconds", 1, 300)
+            ConfigValues.integer(values, "llm.timeout.seconds", 1, LlmLimits.MAX_TIMEOUT_SECONDS)
         );
     }
 

@@ -26,16 +26,21 @@ import com.chatapp.user.component.MessageCell;
 import com.chatapp.user.model.ChatMessageView;
 import com.chatapp.user.navigation.UserNavigator;
 import com.chatapp.user.navigation.UserRoute;
+import com.chatapp.user.service.BlockService;
 import com.chatapp.user.service.ChatService;
 import com.chatapp.user.service.GroupService;
+import com.chatapp.user.service.LlmAssistService;
 import com.chatapp.user.session.UserSession;
 
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
+import javafx.fxml.FXMLLoader;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.ListView;
@@ -64,6 +69,7 @@ public class ChatController implements AutoCloseable {
     @FXML
     private Button viewProfileButton;
     @FXML private Button reportSpamButton;
+    @FXML private Button blockUserButton;
     @FXML private Button loadOlderButton;
     @FXML private Node directActions;
     @FXML private TabPane conversationTools;
@@ -71,12 +77,14 @@ public class ChatController implements AutoCloseable {
     @FXML private Tab searchTab;
     @FXML private GroupSettingsController groupSettingsController;
     @FXML private Button unlockGroupButton;
+    @FXML private Button llmButton;
 
     @FXML private ListView<ChatService.Conversation> conversationList;
     private final List<AutoCloseable> subscriptions = new ArrayList<>();
     private boolean closed;
     private Stage profilePopup;
     private Stage spamReportPopup;
+    private Stage llmPopup;
     private SpamReportController spamReportForm;
     @FXML private TextField searchInput;
     @FXML private javafx.scene.control.CheckBox searchAll;
@@ -91,12 +99,14 @@ public class ChatController implements AutoCloseable {
     private Long searchConversation;
     private String searchTerm;
     private boolean mutationBusy;
+    private boolean blockingUser;
     private long listVersion;
     private long groupsVersion;
     private long keyVersion;
     private boolean updatingConversations;
     private final ChatGateway gateway;
     private ChatGateway encryptedGateway;
+    private final BlockService blocks = new BlockService(UserSession.instance());
     private ChatService chats;
     private GroupService groups;
     private List<ChatService.Conversation> directRows = List.of();
@@ -210,7 +220,7 @@ public class ChatController implements AutoCloseable {
             rows.addAll(page);
             if (page.size() == 100) { loadConversations(page.getLast().conversationId(), rows, version); return; }
             directRows = rows;
-            if (activeGroup == null) updateDirectHeader();
+            if (activeGroup == null && activeConversationId != 0) updateDirectHeader();
             renderConversations();
         }));
     }
@@ -278,6 +288,44 @@ public class ChatController implements AutoCloseable {
         messageInput.clear();
     }
 
+    @FXML boolean openLlmAssist() {
+        if (closed || llmButton.isDisabled()) return false;
+        if (llmPopup != null) {
+            llmPopup.toFront();
+            return true;
+        }
+        var loader = new FXMLLoader(ChatController.class.getResource("/fxml/user/llm_assist.fxml"));
+        try {
+            var popup = new Stage();
+            popup.initOwner(llmButton.getScene().getWindow());
+            popup.initModality(Modality.WINDOW_MODAL);
+            popup.setTitle("Trợ lý chat AI");
+            popup.setScene(new Scene(loader.load(), 650, 610));
+            LlmAssistController controller = loader.getController();
+            long conversationId = activeConversationId;
+            long version = conversationVersion;
+            var selection = List.copyOf(messageList.getSelectionModel().getSelectedItems());
+            controller.configure(activeGroup != null && activeGroup.encrypted(), messageInput::getText, selection.size(),
+                    () -> LlmAssistService.selectedContext(conversationId, selection), suggestion -> {
+                        if (closed || version != conversationVersion || sendButton.isDisabled()) return;
+                        messageInput.setText(suggestion.replaceAll("\\R", " "));
+                        messageInput.end();
+                        popup.close();
+                        messageInput.requestFocus();
+                    });
+            popup.setOnHidden(event -> {
+                controller.close();
+                llmPopup = null;
+            });
+            llmPopup = popup;
+            popup.show();
+            return true;
+        } catch (IOException failure) {
+            conversationStatus.setText("Không thể mở trợ lý chat.");
+            return false;
+        }
+    }
+
     /** Called by friends/search screens once CHAT-01 supplies the conversation id. */
     public void openConversation(long conversationId) {
         switchConversation(conversationId, null);
@@ -313,6 +361,7 @@ public class ChatController implements AutoCloseable {
     }
 
     private void detachConversation() {
+        if (llmPopup != null) llmPopup.close();
         presenter.detach();
         if (encryptedGateway != null) {
             encryptedGateway.close();
@@ -613,7 +662,18 @@ public class ChatController implements AutoCloseable {
         ChatMessageView firstVisibleAnchor = olderHistory && !items.isEmpty() ? items.getFirst() : null;
         var messages = presenter.messages();
         if (activeGroup != null) updateGroupSenders(messages);
+        var selection = messageList.getSelectionModel();
+        var selectedIds = new HashSet<Long>();
+        for (var selected : selection.getSelectedItems()) {
+            if (selected.messageId() != null) selectedIds.add(selected.messageId());
+        }
+        selection.clearSelection();
         items.setAll(messages);
+        if (!selectedIds.isEmpty()) {
+            for (int index = 0; index < items.size(); index++) {
+                if (selectedIds.contains(items.get(index).messageId())) selection.select(index);
+            }
+        }
         if (presenter.state() == ConversationPresenter.State.ERROR && conversationStatus != null) {
             conversationStatus.setText(presenter.error());
         }
@@ -646,6 +706,7 @@ public class ChatController implements AutoCloseable {
         boolean group = activeGroup != null;
         show(directActions, !group);
         show(viewProfileButton, !group);
+        show(blockUserButton, !group);
         show(searchAll, !group);
         if (group) {
             if (!conversationTools.getTabs().contains(membersTab)) conversationTools.getTabs().addFirst(membersTab);
@@ -680,11 +741,13 @@ public class ChatController implements AutoCloseable {
         boolean canSend = historyAvailable && presenter.state() != ConversationPresenter.State.LOADING
                 && (group ? !members.isEmpty() && (!encrypted || groupKeyReady) : !mutationBusy);
         sendButton.setDisable(!canSend);
+        llmButton.setDisable(!canSend);
         messageInput.setDisable(!canSend);
         loadOlderButton.setDisable(!historyAvailable);
         var peer = findPeer(activeConversationId);
         viewProfileButton.setDisable(peer.isEmpty());
         reportSpamButton.setDisable(group ? reportableMembers().isEmpty() : peer.isEmpty());
+        blockUserButton.setDisable(group || peer.isEmpty() || blockingUser);
         show(unlockGroupButton, encrypted && !members.isEmpty() && encryptedGateway == null);
         unlockGroupButton.setDisable(unlockingGroup);
     }
@@ -770,6 +833,47 @@ public class ChatController implements AutoCloseable {
         } catch (IOException exception) {
             conversationStatus.setText("Không mở được biểu mẫu báo cáo spam: " + exception.getMessage());
         }
+    }
+
+    @FXML
+    private void blockUser() {
+        var peer = findPeer(activeConversationId);
+        if (closed || activeGroup != null || blockingUser || peer.isEmpty()
+                || messageList.getScene() == null || messageList.getScene().getWindow() == null) return;
+        var target = peer.orElseThrow();
+        var confirmation = new Alert(Alert.AlertType.CONFIRMATION,
+                "Hai bạn sẽ không thể nhắn tin riêng. Nếu đang là bạn bè, quan hệ bạn bè sẽ bị hủy.",
+                ButtonType.OK, ButtonType.CANCEL);
+        confirmation.setTitle("Chặn người dùng");
+        confirmation.setHeaderText("Chặn @" + target.username() + "?");
+        confirmation.initOwner(messageList.getScene().getWindow());
+        if (confirmation.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK
+                || closed || activeConversationId != target.conversationId()) return;
+
+        blockingUser = true;
+        renderStatus();
+        blocks.blockUser(target.peerId()).whenCompleteAsync((ignored, failure) -> {
+            blockingUser = false;
+            if (closed) return;
+            boolean targetOpen = activeConversationId == target.conversationId();
+            if (failure != null) {
+                renderStatus();
+                if (targetOpen) conversationStatus.setText(AuthFailure.message(failure));
+                return;
+            }
+
+            directRows = directRows.stream().filter(row -> row.peerId() != target.peerId()).toList();
+            if (targetOpen) {
+                switchConversation(0, null);
+                resetSearch();
+                updateDirectHeader();
+                conversationStatus.setText("Đã chặn @" + target.username() + ".");
+            } else {
+                renderConversations();
+                renderStatus();
+            }
+            refreshDirectConversations();
+        }, Platform::runLater);
     }
 
     private List<String> reportableMembers() {
