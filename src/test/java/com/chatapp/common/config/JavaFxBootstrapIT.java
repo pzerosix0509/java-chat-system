@@ -36,8 +36,10 @@ import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.Tab;
@@ -147,16 +149,19 @@ class JavaFxBootstrapIT {
     }
 
     @Test
-    void chatOpensPeerProfileAndSpamReportWithoutReplacingConversation() throws Exception {
+    void chatOpensPeerProfileAndSpamReportBeforeBlockingPeer() throws Exception {
         var requestedFriend = new CompletableFuture<Long>();
         var submittedReport = new CompletableFuture<JsonNode>();
+        var blockedPeer = new CompletableFuture<Long>();
         var router = new MessageRouter();
         com.chatapp.server.PublicTestHandlers.register(router, "HEARTBEAT", (payload, events) -> Protocol.object());
         com.chatapp.server.PublicTestHandlers.register(router, "AUTH_RESUME", (payload, events) -> Protocol.object());
         com.chatapp.server.PublicTestHandlers.register(router, "CHAT_LIST", (payload, events) -> {
             var response = Protocol.object();
-            response.putArray("conversations").addObject()
-                    .put("conversationId", 7).put("peerId", 23).put("username", "bob");
+            var conversations = response.putArray("conversations");
+            if (!blockedPeer.isDone()) {
+                conversations.addObject().put("conversationId", 7).put("peerId", 23).put("username", "bob");
+            }
             return response;
         });
         com.chatapp.server.PublicTestHandlers.register(router, "CHAT_HISTORY", (payload, events) -> {
@@ -173,6 +178,10 @@ class JavaFxBootstrapIT {
         com.chatapp.server.PublicTestHandlers.register(router, "REPORT_CREATE", (payload, events) -> {
             submittedReport.complete(payload);
             return Protocol.object().put("reportId", 42);
+        });
+        com.chatapp.server.PublicTestHandlers.register(router, "BLOCK_ADD", (payload, events) -> {
+            blockedPeer.complete(payload.path("userId").asLong());
+            return Protocol.object().put("blocked", true);
         });
 
         var loader = UserNavigator.createLoader(UserRoute.CHAT.getFxmlPath());
@@ -201,6 +210,7 @@ class JavaFxBootstrapIT {
                 var conversations = (ListView<?>) loader.getNamespace().get("conversationList");
                 var composer = (TextField) loader.getNamespace().get("messageInput");
                 var reportButton = (Button) loader.getNamespace().get("reportSpamButton");
+                var blockButton = (Button) loader.getNamespace().get("blockUserButton");
                 awaitFx(() -> conversations.getItems().size() == 1);
                 onFxThread(() -> {
                     conversations.getSelectionModel().select(0);
@@ -259,6 +269,24 @@ class JavaFxBootstrapIT {
                     var username = (TextField) standalone.getNamespace().get("reportedUsernameField");
                     assertFalse(username.isDisabled());
                     assertTrue(username.getText().isEmpty());
+
+                    var header = reportButton.getParent().getChildrenUnmodifiable();
+                    assertSame(blockButton, header.get(header.indexOf(reportButton) + 1));
+                    Platform.runLater(() -> Window.getWindows().stream()
+                            .filter(Stage.class::isInstance).map(Stage.class::cast)
+                            .filter(stage -> stage.getOwner() == owner.get())
+                            .map(stage -> stage.getScene().getRoot())
+                            .filter(DialogPane.class::isInstance).map(DialogPane.class::cast)
+                            .findFirst().ifPresent(dialog -> ((Button) dialog.lookupButton(ButtonType.OK)).fire()));
+                    blockButton.fire();
+                });
+                assertEquals(23L, blockedPeer.get(5, TimeUnit.SECONDS));
+                var status = (Label) loader.getNamespace().get("conversationStatus");
+                awaitFx(() -> status.getText().equals("Đã chặn @bob."));
+                onFxThread(() -> {
+                    assertTrue(conversations.getItems().isEmpty());
+                    assertTrue(composer.isDisabled());
+                    assertTrue(blockButton.isDisabled());
                 });
             } finally {
                 onFxThread(() -> {

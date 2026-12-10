@@ -43,6 +43,7 @@
             </Button>
             <Button text="Tìm tin nhắn" onAction="#showSearch" />
             <Button fx:id="reportSpamButton" text="Báo cáo spam" onAction="#reportSpam" styleClass="portal-danger" />
+            <Button fx:id="blockUserButton" text="Chặn" onAction="#blockUser" styleClass="portal-danger" />
         </HBox>
 
         <HBox spacing="8">
