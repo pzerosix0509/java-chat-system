@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # Give Maven Central more time to recover from HTTP 429 on cold caches.
+  MAVEN_OPTS: >-
+    -Daether.connector.http.retryHandler.count.central=4
+    -Daether.connector.http.retryHandler.interval.central=10000
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
