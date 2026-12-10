@@ -19,7 +19,7 @@ public final class ServerMain {
     }
 
     public static void main(String[] args) throws IOException {
-        AppConfig config = ConfigLoader.load();
+        AppConfig config = ConfigLoader.loadServer();
         config.validateServer();
         var smtp = config.smtp();
         var passwords = new PasswordHasher(config.passwordAlgorithm());

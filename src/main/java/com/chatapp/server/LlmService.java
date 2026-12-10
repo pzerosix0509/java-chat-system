@@ -28,7 +28,10 @@ public final class LlmService {
     }
 
     public LlmClient.Result assist(long userId, String mode, String text) throws Exception {
-        String feature = "SUGGEST_REPLY".equalsIgnoreCase(mode) ? "SUGGEST_REPLY" : "REWRITE";
+        String feature = mode.toUpperCase(java.util.Locale.ROOT);
+        if (!"REWRITE".equals(feature) && !"SUGGEST_REPLY".equals(feature)) {
+            throw new IllegalArgumentException("Unsupported LLM mode.");
+        }
         try {
             LlmClient.Result result = client.complete(feature, text);
             log(userId, feature, "SUCCESS", result.inputTokens(), result.outputTokens(), null);
@@ -64,6 +67,7 @@ public final class LlmService {
 
     static String safeError(Exception failure) {
         // Provider/parser diagnostics can contain prompts, credentials or response bodies.
+        if (failure instanceof LlmClient.ProviderFailure provider) return provider.code();
         return failure.getClass().getSimpleName();
     }
 }

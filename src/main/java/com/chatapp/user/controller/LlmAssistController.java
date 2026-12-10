@@ -1,101 +1,150 @@
 package com.chatapp.user.controller;
 
+import com.chatapp.common.llm.LlmLimits;
 import com.chatapp.user.auth.AuthFailure;
 import com.chatapp.user.service.LlmAssistService;
+import com.chatapp.user.service.LlmAssistService.Mode;
 import com.chatapp.user.session.UserSession;
-import java.util.concurrent.CompletionException;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.TextArea;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 
-/** Calls server-side LLM assist and lets the user apply/copy the result manually. */
+/** Previews the exact text shared with the provider and applies results on demand. */
 public final class LlmAssistController {
     @FXML private TextArea inputArea;
     @FXML private TextArea outputArea;
     @FXML private Label statusLabel;
+    @FXML private Label lengthLabel;
+    @FXML private CheckBox consent;
+    @FXML private ProgressIndicator loading;
     @FXML private Button rewriteButton;
     @FXML private Button suggestButton;
-    @FXML private Button clearButton;
+    @FXML private Button retryButton;
+    @FXML private Button draftButton;
+    @FXML private Button selectionButton;
     @FXML private Button useButton;
     @FXML private Button copyButton;
 
-    private final UserSession session = UserSession.instance();
-    private LlmAssistService llm;
-    private boolean busy;
+    private final LlmAssistService llm = new LlmAssistService(UserSession.instance());
+    private boolean encryptedGroup;
+    private boolean closed;
+    private Mode failedMode;
+    private Supplier<String> draft;
+    private Supplier<String> selection;
+    private Consumer<String> apply;
+
+    @FXML private void initialize() {
+        useButton.setDisable(true);
+        copyButton.setDisable(true);
+        retryButton.setDisable(true);
+        lengthLabel.setText("0 / " + LlmLimits.INPUT_LENGTH);
+        inputArea.textProperty().addListener((property, previous, next) -> {
+            consent.setSelected(false);
+            lengthLabel.setText(next.strip().length() + " / " + LlmLimits.INPUT_LENGTH);
+            clearOutput();
+        });
+    }
 
     public void onShow() {
-        var transport = session.transport();
-        llm = transport == null ? null : new LlmAssistService(session);
-        if (transport == null) statusLabel.setText("Phiên đăng nhập không còn hiệu lực.");
+        if (UserSession.instance().transport() == null) {
+            statusLabel.setText("Phiên đăng nhập không còn hiệu lực.");
+        }
     }
 
-    @FXML private void handleRewrite() { run(LlmAssistService.Mode.REWRITE); }
-    @FXML private void handleSuggest() { run(LlmAssistService.Mode.SUGGEST_REPLY); }
+    void configure(boolean encryptedGroup, Supplier<String> draft, int selectedCount,
+                   Supplier<String> selection, Consumer<String> apply) {
+        this.encryptedGroup = encryptedGroup;
+        this.draft = draft;
+        this.selection = selection;
+        this.apply = apply;
+        show(draftButton, true);
+        selectionButton.setText("Lấy tin đã chọn (" + selectedCount + ")");
+        show(selectionButton, true);
+        show(useButton, true);
+        show(consent, encryptedGroup);
+        onShow();
+    }
 
-    @FXML
-    private void handleClear() {
+    void close() {
+        closed = true;
         inputArea.clear();
-        outputArea.clear();
-        statusLabel.setText("");
+        clearOutput();
     }
 
-    @FXML
-    private void handleUseResult() {
-        String text = outputArea.getText() == null ? "" : outputArea.getText().strip();
-        if (text.isEmpty()) { statusLabel.setText("Chưa có kết quả để dùng."); return; }
-        copyToClipboard(text);
-        statusLabel.setText("Đã sao chép kết quả. Dán vào ô soạn chat để chỉnh sửa và gửi khi bạn sẵn sàng.");
+    @FXML private void handleDraft() { load(draft); }
+    @FXML private void handleSelection() { load(selection); }
+    @FXML private void handleRewrite() { run(Mode.REWRITE); }
+    @FXML private void handleSuggest() { run(Mode.SUGGEST_REPLY); }
+    @FXML private void handleRetry() { if (failedMode != null) run(failedMode); }
+
+    private void load(Supplier<String> source) {
+        try {
+            inputArea.setText(source.get());
+            statusLabel.setText("");
+        } catch (AuthFailure failure) {
+            statusLabel.setText(failure.getMessage());
+        }
     }
 
-    @FXML
-    private void handleCopy() {
-        String text = outputArea.getText() == null ? "" : outputArea.getText().strip();
-        if (text.isEmpty()) { statusLabel.setText("Chưa có kết quả để sao chép."); return; }
-        copyToClipboard(text);
+    @FXML private void handleUseResult() {
+        if (apply != null && !outputArea.getText().isBlank()) apply.accept(outputArea.getText());
+    }
+
+    @FXML private void handleCopy() {
+        var content = new ClipboardContent();
+        content.putString(outputArea.getText());
+        Clipboard.getSystemClipboard().setContent(content);
         statusLabel.setText("Đã sao chép kết quả.");
     }
 
-    private void run(LlmAssistService.Mode mode) {
-        if (busy) return;
-        String input = inputArea.getText() == null ? "" : inputArea.getText().strip();
-        if (input.isEmpty()) { statusLabel.setText("Vui lòng nhập nội dung cần hỗ trợ."); return; }
-        if (llm == null) onShow();
-        if (llm == null) return;
-        busy = true;
+    private void run(Mode mode) {
+        clearOutput();
         setBusy(true);
-        statusLabel.setText(mode == LlmAssistService.Mode.REWRITE ? "Đang chỉnh sửa câu..." : "Đang tạo gợi ý trả lời...");
-        var future = mode == LlmAssistService.Mode.REWRITE ? llm.rewrite(input) : llm.suggestReply(input);
-        future.whenCompleteAsync((result, failure) -> {
-            busy = false;
-            setBusy(false);
-            if (failure != null) {
-                statusLabel.setText(AuthFailure.message(unwrap(failure)) + " (bấm lại để thử)");
-                return;
-            }
-            outputArea.setText(result);
-            statusLabel.setText("Đã có kết quả. Bạn có thể sao chép/dán vào ô chat và tự quyết định gửi.");
-        }, Platform::runLater);
+        statusLabel.setText(mode == Mode.REWRITE ? "Đang chỉnh sửa câu…" : "Đang tạo gợi ý trả lời…");
+        llm.assist(mode, inputArea.getText(), encryptedGroup, consent.isSelected())
+                .whenCompleteAsync((result, failure) -> {
+                    if (closed) return;
+                    setBusy(false);
+                    if (failure != null) {
+                        failedMode = mode;
+                        retryButton.setDisable(false);
+                        statusLabel.setText(AuthFailure.message(failure));
+                        return;
+                    }
+                    outputArea.setText(result);
+                    useButton.setDisable(false);
+                    copyButton.setDisable(false);
+                    statusLabel.setText("");
+                }, Platform::runLater);
     }
 
-    private void setBusy(boolean value) {
-        rewriteButton.setDisable(value);
-        suggestButton.setDisable(value);
-        clearButton.setDisable(value);
+    private void clearOutput() {
+        outputArea.clear();
+        useButton.setDisable(true);
+        copyButton.setDisable(true);
     }
 
-    private static void copyToClipboard(String text) {
-        ClipboardContent content = new ClipboardContent();
-        content.putString(text);
-        Clipboard.getSystemClipboard().setContent(content);
+    private void setBusy(boolean busy) {
+        show(loading, busy);
+        inputArea.setDisable(busy);
+        consent.setDisable(busy);
+        draftButton.setDisable(busy);
+        selectionButton.setDisable(busy);
+        rewriteButton.setDisable(busy);
+        suggestButton.setDisable(busy);
+        retryButton.setDisable(true);
     }
 
-    private static Throwable unwrap(Throwable failure) {
-        Throwable cause = failure;
-        while (cause instanceof CompletionException && cause.getCause() != null) cause = cause.getCause();
-        return cause;
+    private static void show(javafx.scene.Node node, boolean visible) {
+        node.setVisible(visible);
+        node.setManaged(visible);
     }
 }

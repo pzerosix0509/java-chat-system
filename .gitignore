@@ -35,6 +35,7 @@ Thumbs.db
 desktop.ini
 
 # Logs & temp
+.env
 config.properties
 *.local.properties
 !src/main/resources/config.properties

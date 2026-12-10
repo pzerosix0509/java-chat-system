@@ -29,11 +29,13 @@ import com.chatapp.user.navigation.UserRoute;
 import com.chatapp.user.service.BlockService;
 import com.chatapp.user.service.ChatService;
 import com.chatapp.user.service.GroupService;
+import com.chatapp.user.service.LlmAssistService;
 import com.chatapp.user.session.UserSession;
 
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
+import javafx.fxml.FXMLLoader;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
@@ -75,12 +77,14 @@ public class ChatController implements AutoCloseable {
     @FXML private Tab searchTab;
     @FXML private GroupSettingsController groupSettingsController;
     @FXML private Button unlockGroupButton;
+    @FXML private Button llmButton;
 
     @FXML private ListView<ChatService.Conversation> conversationList;
     private final List<AutoCloseable> subscriptions = new ArrayList<>();
     private boolean closed;
     private Stage profilePopup;
     private Stage spamReportPopup;
+    private Stage llmPopup;
     private SpamReportController spamReportForm;
     @FXML private TextField searchInput;
     @FXML private javafx.scene.control.CheckBox searchAll;
@@ -284,6 +288,44 @@ public class ChatController implements AutoCloseable {
         messageInput.clear();
     }
 
+    @FXML boolean openLlmAssist() {
+        if (closed || llmButton.isDisabled()) return false;
+        if (llmPopup != null) {
+            llmPopup.toFront();
+            return true;
+        }
+        var loader = new FXMLLoader(ChatController.class.getResource("/fxml/user/llm_assist.fxml"));
+        try {
+            var popup = new Stage();
+            popup.initOwner(llmButton.getScene().getWindow());
+            popup.initModality(Modality.WINDOW_MODAL);
+            popup.setTitle("Trợ lý chat AI");
+            popup.setScene(new Scene(loader.load(), 650, 610));
+            LlmAssistController controller = loader.getController();
+            long conversationId = activeConversationId;
+            long version = conversationVersion;
+            var selection = List.copyOf(messageList.getSelectionModel().getSelectedItems());
+            controller.configure(activeGroup != null && activeGroup.encrypted(), messageInput::getText, selection.size(),
+                    () -> LlmAssistService.selectedContext(conversationId, selection), suggestion -> {
+                        if (closed || version != conversationVersion || sendButton.isDisabled()) return;
+                        messageInput.setText(suggestion.replaceAll("\\R", " "));
+                        messageInput.end();
+                        popup.close();
+                        messageInput.requestFocus();
+                    });
+            popup.setOnHidden(event -> {
+                controller.close();
+                llmPopup = null;
+            });
+            llmPopup = popup;
+            popup.show();
+            return true;
+        } catch (IOException failure) {
+            conversationStatus.setText("Không thể mở trợ lý chat.");
+            return false;
+        }
+    }
+
     /** Called by friends/search screens once CHAT-01 supplies the conversation id. */
     public void openConversation(long conversationId) {
         switchConversation(conversationId, null);
@@ -319,6 +361,7 @@ public class ChatController implements AutoCloseable {
     }
 
     private void detachConversation() {
+        if (llmPopup != null) llmPopup.close();
         presenter.detach();
         if (encryptedGateway != null) {
             encryptedGateway.close();
@@ -619,7 +662,18 @@ public class ChatController implements AutoCloseable {
         ChatMessageView firstVisibleAnchor = olderHistory && !items.isEmpty() ? items.getFirst() : null;
         var messages = presenter.messages();
         if (activeGroup != null) updateGroupSenders(messages);
+        var selection = messageList.getSelectionModel();
+        var selectedIds = new HashSet<Long>();
+        for (var selected : selection.getSelectedItems()) {
+            if (selected.messageId() != null) selectedIds.add(selected.messageId());
+        }
+        selection.clearSelection();
         items.setAll(messages);
+        if (!selectedIds.isEmpty()) {
+            for (int index = 0; index < items.size(); index++) {
+                if (selectedIds.contains(items.get(index).messageId())) selection.select(index);
+            }
+        }
         if (presenter.state() == ConversationPresenter.State.ERROR && conversationStatus != null) {
             conversationStatus.setText(presenter.error());
         }
@@ -687,6 +741,7 @@ public class ChatController implements AutoCloseable {
         boolean canSend = historyAvailable && presenter.state() != ConversationPresenter.State.LOADING
                 && (group ? !members.isEmpty() && (!encrypted || groupKeyReady) : !mutationBusy);
         sendButton.setDisable(!canSend);
+        llmButton.setDisable(!canSend);
         messageInput.setDisable(!canSend);
         loadOlderButton.setDisable(!historyAvailable);
         var peer = findPeer(activeConversationId);

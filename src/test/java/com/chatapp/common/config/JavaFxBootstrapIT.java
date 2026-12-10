@@ -20,6 +20,8 @@ import com.chatapp.user.session.UserSession;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -27,6 +29,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import javafx.application.Platform;
@@ -54,6 +57,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Opt-in real JavaFX startup. Linux CI runs this profile under Xvfb. */
 @Tag("ui")
@@ -579,6 +583,134 @@ class JavaFxBootstrapIT {
             Thread.sleep(25);
         } while (System.nanoTime() < deadline);
         fail("Expected group UI state did not appear");
+    }
+
+    @Test
+    void llmConfigurationModalSavesServerSettings(@TempDir Path directory) throws Exception {
+        var path = Files.createFile(directory.resolve("server.local.properties"));
+        var file = new LlmSettingsFile(path);
+        onFxThread(() -> {
+            var dialog = LlmConfigDialog.createDialog(file, file.read(), null, null);
+            dialog.show();
+            try {
+                assertEquals(Modality.APPLICATION_MODAL, dialog.getModality());
+                var pane = dialog.getDialogPane();
+                ((CheckBox) pane.lookup("#llmEnabled")).setSelected(true);
+                var save = pane.getButtonTypes().getFirst();
+                ((Button) pane.lookupButton(save)).fire();
+                assertTrue(dialog.isShowing(), "Missing key must keep the modal open");
+                ((javafx.scene.control.PasswordField) pane.lookup("#llmApiKey")).setText("test-key");
+                ((Button) pane.lookupButton(save)).fire();
+                assertFalse(dialog.isShowing());
+            } finally {
+                dialog.close();
+            }
+        });
+        assertEquals("gpt-5.4-mini", file.read().getProperty("llm.model"));
+        assertEquals("test-key", file.read().getProperty("llm.api.key"));
+    }
+
+    @Test
+    void chatLlmPreviewsSelectedContextRetriesAndAppliesWithoutSending() throws Exception {
+        var attempts = new AtomicInteger();
+        var sent = new AtomicBoolean();
+        var shared = new CompletableFuture<JsonNode>();
+        var peer = new CompletableFuture<MessageRouter.Events>();
+        var router = new MessageRouter();
+        com.chatapp.server.PublicTestHandlers.register(router, "HEARTBEAT", (payload, events) -> Protocol.object());
+        com.chatapp.server.PublicTestHandlers.register(router, "CHAT_HISTORY", (payload, events) -> {
+            peer.complete(events);
+            var result = Protocol.object();
+            var messages = result.putArray("messages");
+            messages.addObject().put("messageId", 2).put("conversationId", 7).put("senderId", 23)
+                    .put("text", "Tin được chọn").put("createdAt", "2026-12-01T10:01:00Z");
+            messages.addObject().put("messageId", 1).put("conversationId", 7).put("senderId", 23)
+                    .put("text", "Tin riêng").put("createdAt", "2026-12-01T10:00:00Z");
+            return result;
+        });
+        com.chatapp.server.PublicTestHandlers.register(router, "LLM_REWRITE", (payload, events) -> {
+            if (attempts.incrementAndGet() == 1) throw new Protocol.Failure("LLM_RATE_LIMIT", "Hãy thử lại.");
+            shared.complete(payload);
+            return Protocol.object().put("text", "Gợi ý trả lời");
+        });
+        com.chatapp.server.PublicTestHandlers.register(router, "CHAT_SEND", (payload, events) -> {
+            sent.set(true);
+            return Protocol.object();
+        });
+        var loader = UserNavigator.createLoader(UserRoute.CHAT.getFxmlPath());
+        var session = UserSession.instance();
+        var owner = new AtomicReference<Stage>();
+        var popup = new AtomicReference<Stage>();
+        var timeout = Duration.ofSeconds(5);
+        try (var listener = new ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"));
+             var server = new ChatServer(listener, router);
+             var wire = new ChatClient("127.0.0.1", listener.getLocalPort(), timeout)) {
+            var serving = CompletableFuture.runAsync(() -> {
+                try { server.serve(); }
+                catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+            });
+            try {
+                onFxThread(() -> {
+                    session.set(new AuthResult("test", 2, "alice", "Alice", "USER"));
+                    session.attach(new HeartbeatTask(wire, "127.0.0.1", listener.getLocalPort(), "test", timeout, 60));
+                    var stage = new Stage();
+                    owner.set(stage);
+                    stage.setScene(new Scene(loader.load(), 1100, 720));
+                    stage.show();
+                    loader.<ChatController>getController().openConversation(7);
+                });
+                var history = (ListView<?>) loader.getNamespace().get("messageList");
+                var composer = (TextField) loader.getNamespace().get("messageInput");
+                awaitFx(() -> history.getItems().size() == 2 && !composer.isDisabled());
+                onFxThread(() -> {
+                    assertEquals(1, owner.get().getScene().getRoot().lookupAll(".button").stream()
+                            .filter(node -> node instanceof Button button && "Trợ lý AI".equals(button.getText())).count());
+                    history.getSelectionModel().select(1);
+                });
+                peer.get(5, TimeUnit.SECONDS).send("CHAT_MESSAGE", Protocol.object()
+                        .put("messageId", 3).put("conversationId", 7).put("senderId", 23)
+                        .put("text", "Tin mới").put("createdAt", "2026-12-01T10:02:00Z"));
+                awaitFx(() -> history.getItems().size() == 3);
+                onFxThread(() -> {
+                    assertEquals("Tin được chọn", ((ChatMessageView) history.getSelectionModel().getSelectedItem()).text());
+                    composer.setText("Bản nháp");
+                    ((Button) loader.getNamespace().get("llmButton")).fire();
+                    popup.set(Window.getWindows().stream().filter(Stage.class::isInstance).map(Stage.class::cast)
+                            .filter(stage -> stage.getOwner() == owner.get()).findFirst().orElseThrow());
+                    var form = popup.get().getScene();
+                    assertTrue(((TextArea) form.lookup("#inputArea")).getText().isEmpty());
+                    var useSelection = (Button) form.lookup("#selectionButton");
+                    assertEquals("Lấy tin đã chọn (1)", useSelection.getText());
+                    useSelection.fire();
+                    assertEquals("Tin được chọn", ((TextArea) form.lookup("#inputArea")).getText());
+                    assertEquals(0, attempts.get());
+                    ((Button) form.lookup("#suggestButton")).fire();
+                });
+                awaitFx(() -> !popup.get().getScene().lookup("#retryButton").isDisabled());
+                onFxThread(() -> {
+                    assertEquals("Bản nháp", composer.getText());
+                    ((Button) popup.get().getScene().lookup("#retryButton")).fire();
+                });
+                assertEquals("Tin được chọn", shared.get(5, TimeUnit.SECONDS).path("text").textValue());
+                assertEquals("SUGGEST_REPLY", shared.get().path("mode").textValue());
+                awaitFx(() -> !popup.get().getScene().lookup("#useButton").isDisabled());
+                onFxThread(() -> {
+                    ((Button) popup.get().getScene().lookup("#useButton")).fire();
+                    assertFalse(popup.get().isShowing());
+                    assertEquals("Gợi ý trả lời", composer.getText());
+                });
+                wire.request("PING", Protocol.object(), timeout).get(5, TimeUnit.SECONDS);
+                assertFalse(sent.get());
+            } finally {
+                onFxThread(() -> {
+                    if (loader.getController() instanceof ChatController chat) chat.close();
+                    if (owner.get() != null) owner.get().close();
+                    session.clear();
+                });
+                server.close();
+                serving.get(5, TimeUnit.SECONDS);
+            }
+        }
     }
 
     @Test

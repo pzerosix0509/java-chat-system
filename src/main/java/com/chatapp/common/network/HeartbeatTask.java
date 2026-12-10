@@ -137,9 +137,13 @@ public final class HeartbeatTask implements AutoCloseable {
     }
 
     public CompletableFuture<ObjectNode> request(String type, ObjectNode payload) {
+        return request(type, payload, timeout);
+    }
+
+    public CompletableFuture<ObjectNode> request(String type, ObjectNode payload, Duration requestTimeout) {
         var client = socket;
         if (closed || client == null) return CompletableFuture.failedFuture(new IOException("Mất kết nối."));
-        return client.request(type, payload, timeout);
+        return client.request(type, payload, requestTimeout);
     }
 
     @Override public synchronized void close() {

@@ -257,6 +257,10 @@
       <properties><app.mainClass>com.chatapp.server.ServerMain</app.mainClass></properties>
     </profile>
     <profile>
+      <id>llm-config</id>
+      <properties><app.mainClass>com.chatapp.common.config.LlmConfigDialog</app.mainClass></properties>
+    </profile>
+    <profile>
       <id>config-check</id>
       <properties><app.mainClass>com.chatapp.common.config.ConfigCheck</app.mainClass></properties>
     </profile>

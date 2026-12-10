@@ -25,14 +25,20 @@ public final class LlmHandler {
         long userId = router.authenticatedUserId(peer);
         accountAuth.requireUserRole(userId);
         String text = payload.path("text").isTextual() ? payload.path("text").textValue() : "";
-        String mode = payload.path("mode").isTextual() ? payload.path("mode").textValue() : "REWRITE";
+        String mode = payload.has("mode") ? payload.path("mode").textValue() : "REWRITE";
         try {
+            if (mode == null) throw new IllegalArgumentException("Unsupported LLM mode.");
             LlmClient.Result result = llm.assist(userId, mode, text);
             return Protocol.object().put("text", result.text()).put("mode", "SUGGEST_REPLY".equalsIgnoreCase(mode) ? "SUGGEST_REPLY" : "REWRITE");
         } catch (IllegalArgumentException failure) {
             throw new Protocol.Failure("VALIDATION", "Nội dung hoặc yêu cầu LLM không hợp lệ.");
         } catch (IllegalStateException failure) {
             throw new Protocol.Failure("CONFIG", "LLM chưa sẵn sàng. Vui lòng kiểm tra cấu hình server.");
+        } catch (LlmClient.ProviderFailure failure) {
+            throw new Protocol.Failure(failure.code(), failure.getMessage());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new Protocol.Failure("LLM_ERROR", "Yêu cầu LLM đã bị gián đoạn.");
         } catch (Exception failure) {
             LOG.warn("LLM assist failed ({})", failure.getClass().getSimpleName());
             throw new Protocol.Failure("LLM_ERROR", "Không thể gọi LLM lúc này. Vui lòng thử lại.");
