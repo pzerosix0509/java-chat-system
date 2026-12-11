@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 import com.chatapp.user.auth.AuthFailure;
 import com.chatapp.user.auth.AuthResult;
 import com.chatapp.user.auth.ChatClientAuthGateway;
+import com.chatapp.user.component.UserDialogs;
 import com.chatapp.user.navigation.UserNavigator;
 import com.chatapp.user.navigation.UserRoute;
 import com.chatapp.user.service.GroupService;
@@ -20,9 +21,15 @@ import javafx.css.PseudoClass;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
+import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBase;
+import javafx.scene.control.ButtonBar.ButtonData;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
+import javafx.scene.control.TextField;
 import javafx.scene.layout.StackPane;
+import javafx.stage.Modality;
 import javafx.stage.Stage;
 
 /** Authenticated shell: shared content host, navigation entries and logout. */
@@ -129,13 +136,32 @@ public class MainLayoutController {
     }
 
     @FXML
-    private void handleOnlineFriends() {
-        showRoute(UserRoute.ONLINE_FRIENDS);
-    }
-
-    @FXML
     private void handleTools() {
-        showRoute(UserRoute.CHAT_SEARCH);
+        var dialog = new Dialog<String>();
+        dialog.initOwner(contentHost.getScene().getWindow());
+        dialog.initModality(Modality.WINDOW_MODAL);
+        dialog.setTitle("Tìm tin nhắn");
+        var term = new TextField();
+        term.setPromptText("Nhập nội dung tin nhắn");
+        term.setAccessibleText("Nội dung tin nhắn");
+        var submit = new ButtonType("Tìm kiếm", ButtonData.OK_DONE);
+        var pane = dialog.getDialogPane();
+        pane.setContent(term);
+        pane.getButtonTypes().addAll(submit, new ButtonType("Hủy", ButtonData.CANCEL_CLOSE));
+        UserDialogs.style(dialog);
+        var button = (Button) pane.lookupButton(submit);
+        button.disableProperty().bind(term.textProperty().map(text -> !ChatController.validSearchTerm(text)));
+        term.setOnAction(event -> {
+            button.fire();
+            event.consume();
+        });
+        dialog.setOnShown(event -> Platform.runLater(term::requestFocus));
+        dialog.setResultConverter(choice -> choice == submit ? term.getText() : null);
+        dialog.showAndWait().ifPresent(text -> {
+            if (detached) return;
+            showRoute(UserRoute.CHAT);
+            if (chat != null) chat.searchDirectMessages(text);
+        });
     }
 
     @FXML
@@ -243,11 +269,6 @@ public class MainLayoutController {
                 friendsController.setOpenChat(this::openDirect);
                 friendsController.setCreateGroup(username -> showRoute(UserRoute.CREATE_GROUP, username));
                 friendsController.onShow();
-            }
-            if (loader.getController() instanceof OnlineFriendsController onlineFriendsController) {
-                onlineFriendsController.setOpenChat(this::openDirect);
-                onlineFriendsController.setCreateGroup(username -> showRoute(UserRoute.CREATE_GROUP, username));
-                onlineFriendsController.onShow();
             }
             if (loader.getController() instanceof GroupListController groupListController) {
                 groupListController.setNavigation(this::navigateRoute);

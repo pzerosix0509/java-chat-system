@@ -1,6 +1,7 @@
 package com.chatapp.user.controller;
 
 import com.chatapp.user.auth.AuthFailure;
+import com.chatapp.user.component.UserDialogs;
 import com.chatapp.user.service.BlockService;
 import com.chatapp.user.service.FriendService;
 import com.chatapp.user.service.FriendRequestService;
@@ -128,6 +129,7 @@ public final class FriendsController implements AutoCloseable {
         confirmation.setTitle("Block người dùng");
         confirmation.setHeaderText("Block @" + selected.username() + "?");
         confirmation.setContentText("Thao tác này sẽ hủy kết bạn.");
+        UserDialogs.styleDanger(confirmation);
         confirmation.showAndWait().filter(ButtonType.OK::equals)
                 .ifPresent(button -> change(blocks.blockUser(selected.userId())));
     }

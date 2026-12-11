@@ -52,8 +52,6 @@ public enum UserRoute {
     SEARCH_USERS("/fxml/user/search_users.fxml", "MyBrand - Tìm người"),
     BLOCKED_USERS("/fxml/user/blocked_users.fxml", "MyBrand - Người đã block"),
     FRIEND_REQUESTS("/fxml/user/friend_requests.fxml", "MyBrand - Lời mời kết bạn"),
-    ONLINE_FRIENDS("/fxml/user/online_friends.fxml", "MyBrand - Bạn bè online"),
-    CHAT_SEARCH("/fxml/user/chat.fxml", "MyBrand - Tìm kiếm tin nhắn"),
     LLM_ASSIST("/fxml/user/llm_assist.fxml", "MyBrand - Trợ lý chat"),
     CREATE_GROUP("/fxml/user/create_group.fxml", "MyBrand - Tạo nhóm"),
     SPAM_REPORT("/fxml/user/spam_report.fxml", "MyBrand - Báo cáo spam");

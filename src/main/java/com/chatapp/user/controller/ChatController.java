@@ -1,6 +1,9 @@
 package com.chatapp.user.controller;
 
 import java.io.IOException;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -11,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
@@ -23,6 +27,7 @@ import com.chatapp.user.chat.ConversationPresenter.Event;
 import com.chatapp.user.chat.CryptoUi;
 import com.chatapp.user.chat.GroupCryptoClient;
 import com.chatapp.user.component.MessageCell;
+import com.chatapp.user.component.UserDialogs;
 import com.chatapp.user.model.ChatMessageView;
 import com.chatapp.user.navigation.UserNavigator;
 import com.chatapp.user.navigation.UserRoute;
@@ -34,19 +39,28 @@ import com.chatapp.user.session.UserSession;
 
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.collections.transformation.FilteredList;
+import javafx.collections.transformation.SortedList;
+import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar.ButtonData;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.ChoiceDialog;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.DatePicker;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.ListView;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
+import javafx.scene.layout.GridPane;
 import javafx.application.Platform;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
@@ -55,6 +69,25 @@ import javafx.stage.Stage;
 public class ChatController implements AutoCloseable {
 
     private static final int SEARCH_PAGE_SIZE = 20;
+    private static final int MAX_SEARCH_TERM_LENGTH = 4000;
+    private static final ZoneId SEARCH_ZONE = ZoneId.systemDefault();
+    private static final DateTimeFormatter SEARCH_TIME = DateTimeFormatter
+            .ofPattern("dd/MM/yyyy HH:mm").withZone(SEARCH_ZONE);
+    private static final Comparator<ChatMessageView> SEARCH_BY_TIME = Comparator
+            .comparing(ChatMessageView::createdAt).thenComparing(ChatMessageView::messageId);
+
+    private record SearchFilter(String username, LocalDate from, LocalDate to) { }
+
+    private enum SearchOrder {
+        NEWEST("Mới nhất trước"),
+        OLDEST("Cũ nhất trước");
+
+        private final String label;
+
+        SearchOrder(String label) { this.label = label; }
+
+        @Override public String toString() { return label; }
+    }
 
     @FXML
     private ListView<ChatMessageView> messageList;
@@ -87,7 +120,6 @@ public class ChatController implements AutoCloseable {
     private Stage llmPopup;
     private SpamReportController spamReportForm;
     @FXML private TextField searchInput;
-    @FXML private javafx.scene.control.CheckBox searchAll;
     @FXML private ListView<ChatMessageView> searchResults;
     @FXML private Label searchStatus;
     @FXML private Button searchButton;
@@ -98,6 +130,14 @@ public class ChatController implements AutoCloseable {
     private Long searchCursor;
     private Long searchConversation;
     private String searchTerm;
+    private boolean searchLoading;
+    private boolean searchFailed;
+    private final ObservableList<ChatMessageView> searchMatches = FXCollections.observableArrayList();
+    private final FilteredList<ChatMessageView> filteredSearchMatches = new FilteredList<>(searchMatches);
+    private final SortedList<ChatMessageView> sortedSearchMatches =
+            new SortedList<>(filteredSearchMatches, SEARCH_BY_TIME.reversed());
+    private SearchFilter searchFilter = new SearchFilter("", null, null);
+    private SearchOrder searchOrder = SearchOrder.NEWEST;
     private boolean mutationBusy;
     private boolean blockingUser;
     private long listVersion;
@@ -150,14 +190,17 @@ public class ChatController implements AutoCloseable {
         searchStatus.managedProperty().bind(searchStatus.visibleProperty());
         messageList.setItems(items);
         messageList.getSelectionModel().setSelectionMode(javafx.scene.control.SelectionMode.MULTIPLE);
+        searchResults.setItems(sortedSearchMatches);
         searchResults.setCellFactory(list -> new javafx.scene.control.ListCell<>() {
             @Override protected void updateItem(ChatMessageView row, boolean empty) {
                 super.updateItem(row,empty);
                 if (empty || row == null) {
                     setText(null);
                 } else {
-                    String sender = activeGroup == null ? "#" + row.conversationId() : senderLabel(row);
-                    setText(sender + " · " + row.createdAt() + "\n" + row.text());
+                    String username = searchSenderUsername(row);
+                    String sender = username.isBlank() ? "Người gửi #" + row.senderId() : "@" + username;
+                    String context = searchConversation == null ? "#" + row.conversationId() + " · " : "";
+                    setText(context + sender + " · " + SEARCH_TIME.format(row.createdAt()) + "\n" + row.text());
                 }
                 setWrapText(true);
             }
@@ -220,6 +263,7 @@ public class ChatController implements AutoCloseable {
             rows.addAll(page);
             if (page.size() == 100) { loadConversations(page.getLast().conversationId(), rows, version); return; }
             directRows = rows;
+            if (searchConversation == null) refreshSearchSenders();
             if (activeGroup == null && activeConversationId != 0) updateDirectHeader();
             renderConversations();
         }));
@@ -343,7 +387,7 @@ public class ChatController implements AutoCloseable {
 
     private void switchConversation(long conversationId, GroupService.Group group) {
         conversationVersion++;
-        boolean clearSearch = activeGroup != null || group != null;
+        boolean clearSearch = group != null || searchConversation != null;
         detachConversation();
         activeConversationId = conversationId;
         activeGroup = group;
@@ -382,7 +426,7 @@ public class ChatController implements AutoCloseable {
             items.clear();
             groupSenderNames.clear();
             checkedGroupSenders.clear();
-            resetSearch();
+            if (searchConversation != null) resetSearch();
             messageInput.clear();
             if (spamReportPopup != null) spamReportPopup.close();
             removeGroupRow(activeConversationId);
@@ -390,7 +434,7 @@ public class ChatController implements AutoCloseable {
         } else {
             for (var member : members) groupSenderNames.put(member.userId(), member.username());
             messageList.refresh();
-            searchResults.refresh();
+            if (searchConversation != null) refreshSearchSenders();
             if (spamReportForm != null) spamReportForm.setUsers(reportableMembers());
             if (joined) {
                 groupStatus = null;
@@ -482,38 +526,161 @@ public class ChatController implements AutoCloseable {
 
     private void resetSearch() {
         searchVersion++;
-        searchResults.getItems().clear();
-        searchResults.getSelectionModel().clearSelection();
-        searchMore.setDisable(true);
-        searchCursor = null;
         searchTerm = null;
+        searchConversation = null;
+        searchCursor = null;
+        searchLoading = false;
+        searchFailed = false;
+        searchMore.setDisable(true);
+        searchMatches.clear();
         searchStatus.setText("");
+    }
+
+    static boolean validSearchTerm(String term) {
+        return term != null && !term.isBlank() && term.length() <= MAX_SEARCH_TERM_LENGTH;
+    }
+
+    void searchDirectMessages(String term) {
+        searchInput.setText(term);
+        showSearch();
+        startSearch(term, null);
     }
 
     @FXML private void searchMessages() {
         if (searchButton.isDisabled()) return;
+        startSearch(searchInput.getText(), activeGroup == null ? null : activeConversationId);
+    }
+
+    private void startSearch(String term, Long groupConversation) {
         resetSearch();
-        String term = searchInput.getText();
-        searchConversation = activeGroup == null && searchAll.isSelected() ? null : activeConversationId;
-        if (term == null || term.isBlank() || term.length() > 4000
-                || (searchConversation != null && searchConversation <= 0)) {
-            searchStatus.setText("Nhập nội dung cần tìm và chọn hội thoại.");
+        if (!validSearchTerm(term)) {
+            searchStatus.setText("Nhập nội dung cần tìm (tối đa " + MAX_SEARCH_TERM_LENGTH + " ký tự).");
             return;
         }
+        searchConversation = groupConversation;
         searchTerm = term;
         loadSearchPage();
     }
 
+    @FXML private void filterSearchResults() {
+        var usernames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        UserSession.instance().current().map(AuthResult::username).ifPresent(usernames::add);
+        if (searchConversation != null || (searchTerm == null && activeGroup != null)) {
+            usernames.addAll(groupSenderNames.values());
+        } else {
+            directRows.forEach(row -> usernames.add(row.username()));
+        }
+        searchMatches.stream().map(this::searchSenderUsername).filter(name -> !name.isBlank()).forEach(usernames::add);
+        var username = new ComboBox<>(FXCollections.observableArrayList(usernames));
+        username.getItems().addFirst("");
+        username.setEditable(true);
+        username.setPromptText("Tất cả người gửi");
+        username.setValue(searchFilter.username());
+        var from = new DatePicker(searchFilter.from());
+        var to = new DatePicker(searchFilter.to());
+        var error = new Label();
+        error.setWrapText(true);
+        var fields = new GridPane(10, 10);
+        fields.addRow(0, searchFieldLabel("Tên người gửi", username), username);
+        fields.addRow(1, searchFieldLabel("Từ ngày", from), from);
+        fields.addRow(2, searchFieldLabel("Đến ngày", to), to);
+        fields.add(error, 0, 3, 2, 1);
+
+        var dialog = new Dialog<SearchFilter>();
+        dialog.initOwner(searchInput.getScene().getWindow());
+        dialog.initModality(Modality.WINDOW_MODAL);
+        dialog.setTitle("Lọc kết quả tìm kiếm");
+        var apply = new ButtonType("Áp dụng", ButtonData.OK_DONE);
+        var clear = new ButtonType("Xóa bộ lọc", ButtonData.OTHER);
+        var pane = dialog.getDialogPane();
+        pane.setContent(fields);
+        pane.getButtonTypes().addAll(apply, clear, new ButtonType("Hủy", ButtonData.CANCEL_CLOSE));
+        UserDialogs.style(dialog);
+        pane.lookupButton(apply).addEventFilter(ActionEvent.ACTION, event -> {
+            try {
+                from.commitValue();
+                to.commitValue();
+                if (from.getValue() == null || to.getValue() == null || !from.getValue().isAfter(to.getValue())) return;
+                error.setText("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.");
+            } catch (java.time.DateTimeException exception) {
+                error.setText("Nhập ngày hợp lệ.");
+            }
+            event.consume();
+        });
+        dialog.setResultConverter(choice -> {
+            if (choice == clear) return new SearchFilter("", null, null);
+            if (choice != apply) return null;
+            return new SearchFilter(username.getEditor().getText().strip().replaceFirst("^@", ""),
+                    from.getValue(), to.getValue());
+        });
+        dialog.showAndWait().ifPresent(filter -> {
+            searchFilter = filter;
+            refreshSearchSenders();
+        });
+    }
+
+    private static Label searchFieldLabel(String text, Node field) {
+        var label = new Label(text);
+        label.setLabelFor(field);
+        return label;
+    }
+
+    @FXML private void sortSearchResults() {
+        var dialog = new ChoiceDialog<>(searchOrder, SearchOrder.values());
+        dialog.initOwner(searchInput.getScene().getWindow());
+        dialog.initModality(Modality.WINDOW_MODAL);
+        dialog.setTitle("Sắp xếp kết quả tìm kiếm");
+        dialog.setHeaderText(null);
+        dialog.setContentText("Thứ tự thời gian");
+        UserDialogs.style(dialog);
+        dialog.showAndWait().ifPresent(order -> {
+            searchOrder = order;
+            sortedSearchMatches.setComparator(order == SearchOrder.OLDEST ? SEARCH_BY_TIME : SEARCH_BY_TIME.reversed());
+        });
+    }
+
+    private String searchSenderUsername(ChatMessageView row) {
+        if (row.senderId() == openedUserId) {
+            return UserSession.instance().current().map(AuthResult::username).orElse("");
+        }
+        if (!row.senderUsername().isBlank()) return row.senderUsername();
+        if (searchConversation != null) return groupSenderNames.getOrDefault(row.senderId(), "");
+        return findPeer(row.conversationId()).filter(peer -> peer.peerId() == row.senderId())
+                .map(ChatService.Conversation::username).orElse("");
+    }
+
+    private void refreshSearchSenders() {
+        SearchFilter filter = searchFilter;
+        filteredSearchMatches.setPredicate(row -> {
+            if (!filter.username().isEmpty() && !filter.username().equalsIgnoreCase(searchSenderUsername(row))) {
+                return false;
+            }
+            LocalDate date = row.createdAt().atZone(SEARCH_ZONE).toLocalDate();
+            return (filter.from() == null || !date.isBefore(filter.from()))
+                    && (filter.to() == null || !date.isAfter(filter.to()));
+        });
+        searchResults.refresh();
+        updateSearchCount();
+    }
+
+    private void updateSearchCount() {
+        if (searchTerm != null && !searchLoading && !searchFailed) {
+            searchStatus.setText(sortedSearchMatches.size() + " kết quả");
+        }
+    }
+
     @FXML private void loadSearchPage() {
-        if (searchTerm == null || searchButton.isDisabled()) return;
+        if (searchTerm == null || searchLoading || (searchConversation != null && searchButton.isDisabled())) return;
         long version = searchVersion;
+        searchLoading = true;
+        searchFailed = false;
         searchMore.setDisable(true);
         searchStatus.setText("Đang tìm…");
-        if (activeGroup != null) {
+        if (searchConversation != null) {
             searchGroupHistory(version, searchCursor, searchTerm.toLowerCase(Locale.ROOT), new ArrayList<>());
             return;
         }
-        gateway.search(searchConversation, searchTerm, searchCursor, SEARCH_PAGE_SIZE).whenCompleteAsync((rows, error) -> {
+        gateway.search(null, searchTerm, searchCursor, SEARCH_PAGE_SIZE).whenCompleteAsync((rows, error) -> {
             if (closed || version!=searchVersion) return;
             if (error != null) {
                 showSearchError(error);
@@ -556,15 +723,18 @@ public class ChatController implements AutoCloseable {
     }
 
     private void showSearchError(Throwable error) {
+        searchLoading = false;
+        searchFailed = true;
         searchStatus.setText(AuthFailure.message(error));
-        searchMore.setDisable(searchCursor == null);
+        searchMore.setDisable(false);
     }
 
     private void displaySearchResults(List<ChatMessageView> rows, Long next, boolean more) {
-        searchResults.getItems().addAll(rows);
+        searchMatches.addAll(rows);
         searchCursor = next;
         searchMore.setDisable(!more);
-        searchStatus.setText(searchResults.getItems().size() + " kết quả");
+        searchLoading = false;
+        updateSearchCount();
     }
 
     @FXML private void openSearchResult() {
@@ -590,11 +760,12 @@ public class ChatController implements AutoCloseable {
         if (presenter.messages().stream().anyMatch(row -> row.state()!=ChatMessageView.DeliveryState.SENT)) {
             conversationStatus.setText("Hãy gửi lại hoặc chờ các tin đang gửi trước khi xóa lịch sử."); return;
         }
-        var dialog = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION,
+        var dialog = new Alert(Alert.AlertType.CONFIRMATION,
                 clear ? "Xóa toàn bộ lịch sử của bạn? Người còn lại vẫn thấy bản sao của họ."
                       : "Ẩn " + ids.size() + " tin khỏi lịch sử của bạn? Người còn lại vẫn thấy các tin này.",
-                javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-        if (dialog.showAndWait().orElse(javafx.scene.control.ButtonType.CANCEL)!=javafx.scene.control.ButtonType.OK) return;
+                ButtonType.OK, ButtonType.CANCEL);
+        UserDialogs.styleDanger(dialog);
+        if (dialog.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
         if (closed || version != conversationVersion) return;
         mutationBusy = true;
         renderStatus();
@@ -605,9 +776,7 @@ public class ChatController implements AutoCloseable {
             renderStatus();
             if (version != conversationVersion) return;
             if (error != null) { conversationStatus.setText(AuthFailure.message(error)); return; }
-            searchVersion++;
-            searchResults.getItems().clear();
-            searchMore.setDisable(true);
+            resetSearch();
             searchStatus.setText("Lịch sử đã thay đổi; hãy tìm lại.");
             if (presenter.conversationId() == conversation) {
                 items.clear();
@@ -642,7 +811,7 @@ public class ChatController implements AutoCloseable {
         if (nextUserId != openedUserId) {
             close();
             items.clear();
-            searchResults.getItems().clear();
+            resetSearch();
         }
     }
 
@@ -707,7 +876,6 @@ public class ChatController implements AutoCloseable {
         show(directActions, !group);
         show(viewProfileButton, !group);
         show(blockUserButton, !group);
-        show(searchAll, !group);
         if (group) {
             if (!conversationTools.getTabs().contains(membersTab)) conversationTools.getTabs().addFirst(membersTab);
             conversationTools.getSelectionModel().select(membersTab);
@@ -847,6 +1015,7 @@ public class ChatController implements AutoCloseable {
         confirmation.setTitle("Chặn người dùng");
         confirmation.setHeaderText("Chặn @" + target.username() + "?");
         confirmation.initOwner(messageList.getScene().getWindow());
+        UserDialogs.styleDanger(confirmation);
         if (confirmation.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK
                 || closed || activeConversationId != target.conversationId()) return;
 

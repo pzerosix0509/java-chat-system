@@ -29,7 +29,6 @@
                         <items>
                             <MenuItem text="Tìm người dùng" onAction="#handleSearchUsers" />
                             <MenuItem text="Lời mời kết bạn" onAction="#handleFriendRequests" />
-                            <MenuItem text="Bạn bè đang online" onAction="#handleOnlineFriends" />
                             <MenuItem text="Người đã chặn" onAction="#handleBlockedUsers" />
                             <SeparatorMenuItem />
                             <MenuItem text="Tìm tin nhắn" onAction="#handleTools" />
