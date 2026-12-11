@@ -9,7 +9,8 @@
     -fx-background-color: -workspace-background;
 }
 
-.portal-root {
+.portal-root,
+.portal-dialog {
     -fx-accent: -brand-orange;
     -fx-focus-color: -brand-orange;
     -fx-faint-focus-color: -brand-orange-soft;
@@ -136,7 +137,10 @@
 .portal-page .text-field,
 .portal-panel .text-field,
 .portal-page .text-area,
-.portal-page .combo-box {
+.portal-page .combo-box,
+.portal-dialog .button,
+.portal-dialog .text-input,
+.portal-dialog .combo-box-base {
     -fx-background-color: -surface;
     -fx-background-insets: 0;
     -fx-background-radius: 8px;
@@ -146,19 +150,22 @@
 }
 
 .portal-page .button,
-.portal-panel .button {
+.portal-panel .button,
+.portal-dialog .button {
     -fx-min-height: 34px;
     -fx-padding: 5 10;
     -fx-cursor: hand;
 }
 
 .portal-page .button:hover,
-.portal-panel .button:hover {
+.portal-panel .button:hover,
+.portal-dialog .button:hover {
     -fx-background-color: #F7F4F1;
 }
 
 .portal-page .portal-primary,
-.portal-panel .portal-primary {
+.portal-panel .portal-primary,
+.portal-dialog .button:default {
     -fx-background-color: -brand-orange;
     -fx-border-color: transparent;
     -fx-font-weight: bold;
@@ -166,7 +173,8 @@
 }
 
 .portal-page .portal-primary:hover,
-.portal-panel .portal-primary:hover {
+.portal-panel .portal-primary:hover,
+.portal-dialog .button:default:hover {
     -fx-background-color: -brand-orange-dark;
 }
 
@@ -197,8 +205,63 @@
 .portal-panel .text-input:focused,
 .portal-page .combo-box:focused,
 .portal-page .button:focused,
-.portal-panel .button:focused {
+.portal-panel .button:focused,
+.portal-dialog .text-input:focused,
+.portal-dialog .combo-box-base:focused,
+.portal-dialog .button:focused {
     -fx-border-color: #AD4800;
+}
+
+.portal-dialog {
+    -fx-background-color: -surface;
+}
+
+.portal-dialog > .header-panel {
+    -fx-background-color: -surface;
+    -fx-padding: 18px 20px 4px;
+}
+
+.portal-dialog > .header-panel > .label {
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+}
+
+.portal-dialog > .content {
+    -fx-padding: 16px 20px;
+}
+
+.portal-dialog > .button-bar > .container {
+    -fx-padding: 0 20px 16px;
+}
+
+.portal-dialog .text-field,
+.portal-dialog .combo-box-base {
+    -fx-min-height: 36px;
+    -fx-prompt-text-fill: -text-muted;
+}
+
+.portal-dialog .combo-box-base > .text-field {
+    -fx-min-height: 0;
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+
+.portal-dialog .combo-box-base > .arrow-button {
+    -fx-background-color: transparent;
+}
+
+.portal-dialog .text-area .content {
+    -fx-background-color: -surface;
+    -fx-background-radius: 7px;
+}
+
+.portal-dialog .button.portal-danger {
+    -fx-background-color: #B42318;
+    -fx-text-fill: -text-on-primary;
+}
+
+.portal-dialog .button.portal-danger:hover {
+    -fx-background-color: #912018;
 }
 
 .portal-page .table-view,

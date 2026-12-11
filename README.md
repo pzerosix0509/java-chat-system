@@ -199,10 +199,10 @@ java-chat-system/
 | 5. Đăng nhập | `LoginController` | `login.fxml` |
 | 6. Danh sách bạn bè (online/offline, kết bạn, hủy, block) | `FriendsController` | `friends.fxml` |
 | 7. Yêu cầu kết bạn | `FriendRequestsController` | `friend_requests.fxml` |
-| 8. Bạn bè online → chat/tạo nhóm | `OnlineFriendsController` | `online_friends.fxml` |
+| 8. Nhắn tin và tạo nhóm từ danh sách bạn bè | `FriendsController` | `friends.fxml` |
 | 9. Tìm người (username/tên, ẩn người đã block mình) | `SearchUsersController` | `search_users.fxml` |
 | 10. Báo cáo spam | `SpamReportController` | `spam_report.fxml` |
-| 11. Chat (realtime/offline/history/xóa/tìm kiếm/LLM) | `ChatController`, `ChatSearchController`, `LlmAssistController` | `chat.fxml`, `chat_search.fxml`, `llm_assist.fxml` |
+| 11. Chat (realtime/offline/history/xóa/tìm kiếm/LLM) | `ChatController`, `MainLayoutController`, `LlmAssistController` | `chat.fxml`, `main_layout.fxml`, `llm_assist.fxml` |
 | 12. Nhóm chat (tạo/đổi tên/thêm/gán admin/xóa/chat/mã hóa) | `GroupListController`, `CreateGroupController`, `ChatController`, `GroupSettingsController` | `group_list.fxml`, `create_group.fxml`, `chat.fxml`, `group_settings.fxml` |
 
 ---

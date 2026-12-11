@@ -4,7 +4,6 @@
 
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Button?>
-<?import javafx.scene.control.CheckBox?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ListView?>
 <?import javafx.scene.control.Tab?>
@@ -78,8 +77,11 @@
                     <VBox spacing="8">
                         <padding><Insets top="8" /></padding>
                         <TextField fx:id="searchInput" promptText="Tìm chuỗi trong tin nhắn" onAction="#searchMessages" />
-                        <CheckBox fx:id="searchAll" text="Tất cả chat riêng" selected="true" />
-                        <Button fx:id="searchButton" text="Tìm kiếm" onAction="#searchMessages" styleClass="portal-primary" />
+                        <HBox spacing="6">
+                            <Button fx:id="searchButton" text="Tìm kiếm" onAction="#searchMessages" styleClass="portal-primary" />
+                            <Button fx:id="searchFilterButton" text="Lọc" onAction="#filterSearchResults" />
+                            <Button fx:id="searchSortButton" text="Sắp xếp" onAction="#sortSearchResults" />
+                        </HBox>
                         <Label fx:id="searchStatus" wrapText="true" styleClass="portal-hint" />
                         <ListView fx:id="searchResults" VBox.vgrow="ALWAYS">
                             <placeholder><Label text="Chưa có kết quả tìm kiếm." wrapText="true" /></placeholder>

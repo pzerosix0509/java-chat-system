@@ -9,17 +9,23 @@ Nhánh: `codex/chat-02`; nền tích hợp: `e0e1dcf`.
   xác nhận. Chọn tối đa 100 tin đã gửi mỗi lần.
 - **Xóa toàn bộ lịch sử** đặt mốc xóa cho riêng người đang đăng nhập. Tin gửi sau
   mốc vẫn hiển thị. Không xóa bản ghi `messages`, không thay đổi lịch sử đối phương.
-- Khung tìm kiếm bên phải tìm chuỗi con, không phân biệt hoa/thường. Bỏ chọn
-  **Tất cả chat riêng** để tìm trong hội thoại đang mở. Khoảng trắng trong chuỗi
-  được giữ nguyên; `%`, `_`, dấu nháy không phải wildcard hoặc SQL.
+- Mở **Công cụ → Tìm tin nhắn**, nhập nội dung rồi nhấn Enter hoặc **Tìm kiếm**.
+  Khung bên phải nhận nội dung và tìm trên tất cả hội thoại riêng. Tìm từ khung
+  bên phải khi đang mở nhóm sẽ tìm trong lịch sử nhóm đó. Tìm kiếm so khớp chuỗi
+  con không phân biệt hoa/thường và giữ nguyên khoảng trắng trong nội dung tìm.
+- **Lọc** theo tên người gửi hoặc khoảng ngày. Danh sách tên có cả tài khoản
+  đang đăng nhập. Hai ngày đầu và cuối đều được tính theo múi giờ của máy.
+  **Sắp xếp** đổi thứ tự theo thời gian, mặc định là mới nhất trước.
+  Máy khách áp dụng các lựa chọn cho mọi trang đã tải và trang tải tiếp theo.
+  **Tải thêm kết quả** vẫn dùng được khi trang đã tải không có tin khớp bộ lọc.
 - Kết quả có mã hội thoại, thời gian và toàn bộ nội dung tin làm ngữ cảnh.
   Bấm **Tải thêm kết quả** để tiếp tục; bấm đúp hoặc **Đi tới tin đã chọn** để
   mở hội thoại, tải lịch sử đến trang chứa tin và highlight. Khi tìm tin đã bị
   ẩn/xóa sau lúc search, UI báo không còn tìm thấy; không hiển thị dữ liệu cache cũ.
 - History, sync và search đều loại tin đã hidden/clear/deleted. Tin đã ẩn vẫn
   dùng được làm cursor lịch sử, nhưng không xuất hiện trong dữ liệu trả về.
-- Chỉ hỗ trợ tìm kiếm **direct chat**. Không tìm plaintext của nhóm E2EE trên
-  server; tìm cục bộ nhóm E2EE chưa thuộc phần triển khai này.
+- Máy chủ tìm nội dung hội thoại riêng. Với nhóm, máy khách duyệt lịch sử
+  và tìm trong nội dung đọc được, kể cả tin E2EE đã giải mã trên máy.
 
 ## Protocol và dữ liệu
 
@@ -35,6 +41,9 @@ Search trả các trường message như history: `messageId`, `conversationId`,
 `senderId`, `clientMessageId`, `text`, `createdAt`. Thứ tự search là message ID
 giảm dần. Cursor là ID cuối cùng **thực sự được trả về**, kể cả khi trang bị
 rút ngắn để vừa giới hạn frame 64 KiB. Trang rỗng kết thúc phân trang.
+Lọc theo người gửi, khoảng ngày và sắp xếp kết quả đã tải dùng dữ liệu hiện có
+ở máy khách. Nếu cần lọc hoặc sắp xếp toàn bộ lịch sử trước khi phân trang,
+máy chủ sẽ cần mở rộng `CHAT_SEARCH` để hỗ trợ các tham số tương ứng.
 
 Tái sử dụng `message_hidden_for` và `conversation_clear_markers`; không cần
 migration mới. Hide kiểm tra toàn bộ batch trước khi ghi, cùng transaction

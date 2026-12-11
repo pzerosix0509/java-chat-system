@@ -2,6 +2,7 @@ package com.chatapp.user.controller;
 
 import com.chatapp.user.UserApp;
 import com.chatapp.user.auth.AuthFailure;
+import com.chatapp.user.component.UserDialogs;
 import com.chatapp.user.service.BlockService;
 import com.chatapp.user.session.UserSession;
 import java.util.concurrent.CompletionException;
@@ -66,6 +67,7 @@ public final class BlockedUsersController {
         confirmation.setTitle("Gỡ block người dùng");
         confirmation.setHeaderText("Gỡ block @" + selected.username() + "?");
         confirmation.setContentText("Người dùng này sẽ có thể xuất hiện lại khi tìm kiếm.");
+        UserDialogs.style(confirmation);
         confirmation.showAndWait().filter(ButtonType.OK::equals).ifPresent(button -> {
             unblockButton.setDisable(true);
             statusLabel.setText("Đang gỡ block…");

@@ -2,6 +2,7 @@ package com.chatapp.user.chat;
 
 import com.chatapp.common.network.Protocol;
 import com.chatapp.common.security.KeyManager;
+import com.chatapp.user.component.UserDialogs;
 import com.chatapp.user.session.UserSession;
 import java.nio.file.*;
 import java.util.*;
@@ -54,6 +55,7 @@ public final class CryptoUi {
         var dialog=new Dialog<char[]>();dialog.setTitle(title);
         var field=new PasswordField();field.setPromptText(title);
         dialog.getDialogPane().setContent(field);dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK,ButtonType.CANCEL);
+        UserDialogs.style(dialog);
         dialog.setResultConverter(button->button==ButtonType.OK?field.getText().toCharArray():null);
         return dialog.showAndWait().orElse(null);
     }
@@ -70,7 +72,9 @@ public final class CryptoUi {
             var text=new TextArea(new String(code));text.setEditable(false);text.setWrapText(true);
             var dialog=new Alert(Alert.AlertType.INFORMATION);dialog.setTitle("Lưu mã khôi phục ở nơi riêng");
             dialog.setHeaderText("Mã này mở được khóa riêng. Server không lưu mã. Bản sao lưu mới thay thế bản cũ.");
-            dialog.getDialogPane().setContent(text);dialog.showAndWait();text.clear();Arrays.fill(code,(char)0);
+            dialog.getDialogPane().setContent(text);
+            UserDialogs.style(dialog);
+            dialog.showAndWait();text.clear();Arrays.fill(code,(char)0);
             status.setText("Đã sao lưu danh tính.");
         },Platform::runLater);
     }

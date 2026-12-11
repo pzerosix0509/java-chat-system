@@ -3,6 +3,7 @@ package com.chatapp.user.controller;
 import com.chatapp.common.constant.FriendRelationship;
 import com.chatapp.common.network.HeartbeatTask;
 import com.chatapp.user.auth.AuthFailure;
+import com.chatapp.user.component.UserDialogs;
 import com.chatapp.user.service.SearchService;
 import com.chatapp.user.service.FriendRequestService;
 import com.chatapp.user.service.BlockService;
@@ -157,6 +158,7 @@ public class SearchUsersController implements AutoCloseable {
         confirmation.setTitle("Block người dùng");
         confirmation.setHeaderText("Block @" + selected.username() + "?");
         confirmation.setContentText("Người dùng này sẽ không còn xuất hiện trong kết quả tìm kiếm của bạn.");
+        UserDialogs.styleDanger(confirmation);
         confirmation.showAndWait().filter(button -> button == javafx.scene.control.ButtonType.OK)
                 .ifPresent(button -> change(blocks.blockUser(selected.userId())));
     }

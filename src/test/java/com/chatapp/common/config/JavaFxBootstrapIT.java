@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -32,6 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
@@ -42,14 +44,20 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.DatePicker;
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuButton;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.GridPane;
+import javafx.scene.paint.Color;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.Window;
@@ -139,7 +147,6 @@ class JavaFxBootstrapIT {
                  UserRoute.CHAT,
                  UserRoute.FRIENDS,
                  UserRoute.FRIEND_REQUESTS,
-                 UserRoute.ONLINE_FRIENDS,
                  UserRoute.SEARCH_USERS,
                  UserRoute.GROUPS,
                  UserRoute.CREATE_GROUP,
@@ -150,6 +157,163 @@ class JavaFxBootstrapIT {
                 assertNotNull(page, "FXML failed: " + route.getFxmlPath());
             }
         });
+    }
+
+    @Test
+    void toolsSearchSubmitsWithEnterAndFiltersAndSortsAcrossPages() throws Exception {
+        var firstSearch = new CompletableFuture<JsonNode>();
+        var nextSearch = new CompletableFuture<JsonNode>();
+        var router = new MessageRouter();
+        com.chatapp.server.PublicTestHandlers.register(router, "HEARTBEAT", (payload, events) -> Protocol.object());
+        com.chatapp.server.PublicTestHandlers.register(router, "CHAT_LIST", (payload, events) -> {
+            var response = Protocol.object();
+            response.putArray("conversations").addObject()
+                    .put("conversationId", 7).put("peerId", 23).put("username", "bob");
+            return response;
+        });
+        com.chatapp.server.PublicTestHandlers.register(router, "GROUP_LIST", (payload, events) -> {
+            var response = Protocol.object();
+            response.putArray("groups");
+            return response;
+        });
+        com.chatapp.server.PublicTestHandlers.register(router, "CHAT_SEARCH", (payload, events) -> {
+            var response = Protocol.object();
+            var rows = response.putArray("messages");
+            if (payload.has("beforeMessageId")) {
+                nextSearch.complete(payload);
+                rows.addObject().put("messageId", 1).put("conversationId", 7).put("senderId", 2)
+                        .put("text", " needle older").put("createdAt", "2026-12-01T10:00:00Z");
+            } else {
+                firstSearch.complete(payload);
+                rows.addObject().put("messageId", 4).put("conversationId", 7).put("senderId", 2)
+                        .put("text", " needle out of range").put("createdAt", "2026-12-03T10:00:00Z");
+                rows.addObject().put("messageId", 3).put("conversationId", 7).put("senderId", 23)
+                        .put("text", " needle peer").put("createdAt", "2026-12-02T10:00:00Z");
+                rows.addObject().put("messageId", 2).put("conversationId", 7).put("senderId", 2)
+                        .put("text", " needle newer").put("createdAt", "2026-12-02T10:00:00Z");
+            }
+            return response;
+        });
+
+        var stage = new AtomicReference<Stage>();
+        var session = UserSession.instance();
+        var loader = UserNavigator.createLoader(UserRoute.MAIN_LAYOUT.getFxmlPath());
+        Duration timeout = Duration.ofSeconds(5);
+        var listener = new ServerSocket(0, 4, InetAddress.getLoopbackAddress());
+        try (var server = new ChatServer(listener, router)) {
+            int port = listener.getLocalPort();
+            var serving = CompletableFuture.runAsync(() -> {
+                try { server.serve(); }
+                catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+            });
+            try {
+                var wire = new ChatClient("127.0.0.1", port, timeout);
+                onFxThread(() -> {
+                    session.set(new AuthResult("test", 2, "alice", "Alice", "USER"));
+                    session.attach(new HeartbeatTask(wire, "127.0.0.1", port, "test", timeout, 60));
+                    var owner = new Stage();
+                    stage.set(owner);
+                    owner.setScene(new Scene(loader.load(), 1100, 720));
+                    owner.show();
+                    ((Button) owner.getScene().lookup("#friendsNav")).fire();
+                });
+                var owner = stage.get();
+                onFxThread(() -> {
+                    var menu = (MenuButton) owner.getScene().lookup("#toolsNav");
+                    assertTrue(menu.getItems().stream().noneMatch(item -> "Bạn bè đang online".equals(item.getText())));
+                    var search = menu.getItems().stream()
+                            .filter(item -> "Tìm tin nhắn".equals(item.getText())).findFirst().orElseThrow();
+                    interactWithDialog(owner, search::fire, pane -> {
+                        assertNull(owner.getScene().lookup("#searchInput"));
+                        var input = (TextField) pane.getContent();
+                        input.setText(" needle ");
+                        input.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER,
+                                false, false, false, false));
+                    });
+                    assertEquals(" needle ", ((TextField) owner.getScene().lookup("#searchInput")).getText());
+                    assertNull(owner.getScene().lookup("#searchAll"));
+                });
+                var request = firstSearch.get(5, TimeUnit.SECONDS);
+                assertEquals(" needle ", request.path("term").asText());
+                assertFalse(request.has("conversationId"));
+                awaitFx(() -> searchResultIds(owner).equals(List.of(4L, 3L, 2L)));
+
+                onFxThread(() -> {
+                    interactWithDialog(owner, ((Button) owner.getScene().lookup("#searchFilterButton"))::fire, pane -> {
+                        var fields = (GridPane) pane.getContent();
+                        var senders = (ComboBox<?>) fields.getChildren().get(1);
+                        assertTrue(senders.getItems().contains("alice"));
+                        senders.getSelectionModel().select(senders.getItems().indexOf("alice"));
+                        var end = OffsetDateTime.parse("2026-12-02T10:00:00Z")
+                                .atZoneSameInstant(ZoneId.systemDefault()).toLocalDate();
+                        ((DatePicker) fields.getChildren().get(3)).setValue(end.minusDays(1));
+                        ((DatePicker) fields.getChildren().get(5)).setValue(end);
+                        pressDialogButton(pane, "Áp dụng");
+                    });
+                    assertEquals(List.of(2L), searchResultIds(owner));
+                    ((Button) owner.getScene().lookup("#searchMore")).fire();
+                });
+                assertEquals(2L, nextSearch.get(5, TimeUnit.SECONDS).path("beforeMessageId").asLong());
+                awaitFx(() -> searchResultIds(owner).equals(List.of(2L, 1L)));
+                onFxThread(() -> {
+                    interactWithDialog(owner, ((Button) owner.getScene().lookup("#searchSortButton"))::fire, pane -> {
+                        var order = (ComboBox<?>) pane.getContent().lookup(".combo-box");
+                        order.getSelectionModel().selectLast();
+                        ((Button) pane.lookupButton(ButtonType.OK)).fire();
+                    });
+                    assertEquals(List.of(1L, 2L), searchResultIds(owner));
+                    interactWithDialog(owner, ((Button) owner.getScene().lookup("#searchFilterButton"))::fire,
+                            pane -> pressDialogButton(pane, "Xóa bộ lọc"));
+                    assertEquals(List.of(1L, 2L, 3L, 4L), searchResultIds(owner));
+                });
+            } finally {
+                onFxThread(() -> {
+                    if (stage.get() != null) stage.get().close();
+                    session.clear();
+                });
+                server.close();
+                serving.get(5, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    private static List<Long> searchResultIds(Stage owner) {
+        var results = (ListView<?>) owner.getScene().lookup("#searchResults");
+        return results.getItems().stream().map(ChatMessageView.class::cast).map(ChatMessageView::messageId).toList();
+    }
+
+    private static void interactWithDialog(Stage owner, Runnable open, Consumer<DialogPane> interact) {
+        var result = new CompletableFuture<Void>();
+        Platform.runLater(() -> {
+            Stage popup = null;
+            try {
+                popup = Window.getWindows().stream().filter(Stage.class::isInstance).map(Stage.class::cast)
+                        .filter(window -> window.getOwner() == owner).findFirst().orElseThrow();
+                assertNotEquals(Modality.NONE, popup.getModality());
+                var pane = (DialogPane) popup.getScene().getRoot();
+                pane.applyCss();
+                var primary = pane.getButtonTypes().stream().map(pane::lookupButton)
+                        .filter(Button.class::isInstance).map(Button.class::cast)
+                        .filter(Button::isDefaultButton).findFirst().orElseThrow();
+                var primaryColor = primary.getStyleClass().contains("portal-danger") ? "#B42318" : "#FF7700";
+                assertEquals(Color.web(primaryColor), primary.getBackground().getFills().getFirst().getFill());
+                interact.accept(pane);
+                assertFalse(popup.isShowing());
+                result.complete(null);
+            } catch (Throwable failure) {
+                result.completeExceptionally(failure);
+            } finally {
+                if (popup != null && popup.isShowing()) popup.close();
+            }
+        });
+        open.run();
+        assertTrue(result.isDone(), "Expected the dialog to block until closed");
+        result.join();
+    }
+
+    private static void pressDialogButton(DialogPane pane, String label) {
+        var type = pane.getButtonTypes().stream().filter(button -> label.equals(button.getText())).findFirst().orElseThrow();
+        ((Button) pane.lookupButton(type)).fire();
     }
 
     @Test
@@ -276,13 +440,11 @@ class JavaFxBootstrapIT {
 
                     var header = reportButton.getParent().getChildrenUnmodifiable();
                     assertSame(blockButton, header.get(header.indexOf(reportButton) + 1));
-                    Platform.runLater(() -> Window.getWindows().stream()
-                            .filter(Stage.class::isInstance).map(Stage.class::cast)
-                            .filter(stage -> stage.getOwner() == owner.get())
-                            .map(stage -> stage.getScene().getRoot())
-                            .filter(DialogPane.class::isInstance).map(DialogPane.class::cast)
-                            .findFirst().ifPresent(dialog -> ((Button) dialog.lookupButton(ButtonType.OK)).fire()));
-                    blockButton.fire();
+                    interactWithDialog(owner.get(), blockButton::fire, pane -> {
+                        var confirm = (Button) pane.lookupButton(ButtonType.OK);
+                        assertTrue(confirm.getStyleClass().contains("portal-danger"));
+                        confirm.fire();
+                    });
                 });
                 assertEquals(23L, blockedPeer.get(5, TimeUnit.SECONDS));
                 var status = (Label) loader.getNamespace().get("conversationStatus");
@@ -484,7 +646,7 @@ class JavaFxBootstrapIT {
                 onFxThread(() -> {
                     assertEquals(membersTab, tools.getSelectionModel().getSelectedItem());
                     tools.getSelectionModel().select(searchTab);
-                    assertFalse(((CheckBox) chat.getNamespace().get("searchAll")).isVisible());
+                    assertFalse(chat.getNamespace().containsKey("searchAll"));
                     ((TextField) chat.getNamespace().get("searchInput")).setText("needle");
                     ((Button) chat.getNamespace().get("searchButton")).fire();
                 });
