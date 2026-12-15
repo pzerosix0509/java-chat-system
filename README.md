@@ -219,8 +219,7 @@ Xem chi tiết nội dung báo cáo tại [`docs/README.md`](docs/README.md).
 ## 4. Ghi chú
 - `release/config.properties` chỉ chứa cấu hình public cho client. Server dùng
   file `*.local.properties` riêng; không commit mật khẩu hoặc API key.
-- `clean verify` hiện tạo JAR thư viện, chưa phải bộ JAR phát hành độc lập.
-  Đóng gói `admin.jar`/`user.jar`/`server.jar` và launcher JavaFX thuộc #35.
+- Chạy `./mvnw clean verify -Prelease` để tạo `target/chat-*.zip` với ba JAR và JavaFX. Xem [hướng dẫn chạy](release/README.md).
 - Không commit file build (`target/`), jar thật, hay ảnh chụp màn hình cá nhân vào `src/`.
 
 ## Quality gate (#41)

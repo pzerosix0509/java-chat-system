@@ -25,6 +25,12 @@ public class AdminApp extends Application {
         loadBundledFonts();
         AdminNavigator.showLogin(stage);
         stage.show();
+        if (getParameters() != null && getParameters().getRaw().contains("--smoke")) {
+            if (!stage.isShowing() || stage.getScene().lookup("#usernameField") == null)
+                throw new IllegalStateException("Missing login screen");
+            System.out.println(getClass().getSimpleName() + " login ready");
+            javafx.application.Platform.exit();
+        }
     }
 
     private void loadBundledFonts() {

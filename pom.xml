@@ -228,6 +228,28 @@
   </build>
 
   <profiles>
+    <profile>
+      <id>release</id>
+      <build><plugins><plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <executions><execution>
+          <id>package-release</id>
+          <phase>package</phase>
+          <goals><goal>exec</goal></goals>
+          <configuration>
+            <executable>${java.home}/bin/java</executable>
+            <classpathScope>runtime</classpathScope>
+            <arguments>
+              <argument>build-tools/PackageRelease.java</argument>
+              <argument>${project.build.directory}/${project.build.finalName}.jar</argument>
+              <classpath/>
+              <argument>1.0.0-rc1</argument>
+            </arguments>
+          </configuration>
+        </execution></executions>
+      </plugin></plugins></build>
+    </profile>
     <!-- javafx:run forks a JVM; explicitly forward app.config only when supplied. -->
     <profile>
       <id>external-config</id>

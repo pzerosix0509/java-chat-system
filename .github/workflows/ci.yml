@@ -23,7 +23,7 @@ jobs:
   build:
     name: JDK 21 / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -42,7 +42,7 @@ jobs:
         if: runner.os == 'Linux'
         run: python3 .github/scripts/verify_qa_plan.py
       - name: Build and run unit tests
-        run: ./mvnw -B -ntp clean verify
+        run: ./mvnw -B -ntp clean verify -Prelease
       - name: Check public client configuration
         run: ./mvnw -B -ntp -Pconfig-check exec:java
       - name: Install Linux UI dependencies
@@ -53,6 +53,21 @@ jobs:
       - name: Start Admin and User with real JavaFX
         if: runner.os == 'Linux'
         run: xvfb-run -a ./mvnw -B -ntp -Pui-smoke verify
+      - name: Verify packaged JavaFX screens outside the checkout
+        if: runner.os == 'Linux'
+        run: |
+          mkdir "$RUNNER_TEMP/release ui"
+          unzip -q target/chat-*.zip -d "$RUNNER_TEMP/release ui"
+          cd "$RUNNER_TEMP/release ui"
+          for role in admin user; do
+            timeout 45s xvfb-run -a java -jar "$role.jar" --smoke | grep 'login ready'
+          done
+      - name: Upload release candidate
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-${{ matrix.os }}
+          path: target/chat-*.zip
+          if-no-files-found: error
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -68,7 +83,7 @@ jobs:
   postgres-config:
     name: External config / PostgreSQL 17
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17
@@ -107,7 +122,32 @@ jobs:
       - name: Run unit, PostgreSQL integration and coverage gates
         env:
           CHATAPP_TEST_DB_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports[5432] }}/core01_test
-        run: ./mvnw -B -ntp clean verify
+        run: ./mvnw -B -ntp clean verify -Prelease
+      - name: Smoke release with an isolated seed database
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: core01
+          PGPASSWORD: core01-ci-only
+          REL_TEST_PORT: 19535
+        run: |
+          createdb rel01_demo
+          psql -X -v ON_ERROR_STOP=1 -d rel01_demo -f script/install.sql
+          mkdir "$RUNNER_TEMP/clean release"
+          unzip -q target/chat-*.zip -d "$RUNNER_TEMP/clean release"
+          cd "$RUNNER_TEMP/clean release"
+          printf 'server.host=127.0.0.1\nserver.port=%s\n' "$REL_TEST_PORT" > config.properties
+          cp config.properties server.local.properties
+          printf 'db.url=jdbc:postgresql://127.0.0.1:%s/rel01_demo\ndb.username=core01\n' "$PGPORT" >> server.local.properties
+          CHATAPP_DB_PASSWORD="$PGPASSWORD" java -Dapp.config=server.local.properties -jar server.jar &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..60}; do
+            kill -0 "$pid"
+            if (echo >/dev/tcp/127.0.0.1/$REL_TEST_PORT) 2>/dev/null; then break; fi
+            sleep 0.5
+          done
+          java -cp user.jar "$GITHUB_WORKSPACE/build-tools/SmokeRelease.java"
       - name: Prove unit, integration, skip and coverage failures fail verify
         env:
           CHATAPP_TEST_DB_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports[5432] }}/core01_test
