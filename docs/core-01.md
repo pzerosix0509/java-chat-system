@@ -172,9 +172,7 @@ backend settings. `--connect-db` also connects to the selected real PostgreSQL
 database and executes `SELECT 1` with connection/socket/query timeouts.
 It does not create tables or change schema. SQL failures expose only SQLSTATE.
 
-The regular JAR produced by `verify` is not yet a standalone runnable distribution.
-Use the Maven launch profiles above. #35 supplies final executable launchers/JARs
-and validates JavaFX native libraries for the demo OS.
+Build the OS-specific ZIP with the release Maven profile. See [REL-01](../release/README.md).
 
 ## Verification
 
