@@ -21,6 +21,7 @@ class GroupChatIT {
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
     private final String schema = "chat_" + UUID.randomUUID().toString().replace("-", "");
     private final List<ChatClient> clients = new ArrayList<>();
+    private final BlockingQueue<Thread> handlers = new LinkedBlockingQueue<>();
     private Connection fixture;
     private DbUtil db;
     private ChatService chat;
@@ -31,6 +32,9 @@ class GroupChatIT {
 
     @BeforeEach void start() throws Exception {
         String url = System.getenv("CHATAPP_TEST_DB_URL");
+        assertNotNull(url, "CHATAPP_TEST_DB_URL is required");
+        assertTrue(url.matches("jdbc:postgresql://[^/]+/core01_test(\\?.*)?"),
+                "Use an isolated core01_test database");
         String username = System.getenv("CHATAPP_TEST_DB_USERNAME");
         String password = System.getenv("CHATAPP_TEST_DB_PASSWORD");
         fixture = DriverManager.getConnection(url, username, password);
@@ -46,6 +50,11 @@ class GroupChatIT {
 
     private void startServer() throws Exception {
         var router = new MessageRouter();
+        // Capture actual virtual threads, which Thread.getAllStackTraces() omits.
+        router.registerPublic("QA_THREAD", (payload, peer) -> {
+            handlers.add(Thread.currentThread());
+            return Protocol.object();
+        });
         var auth = new AccountAuthService(db, new PasswordHasher("argon2id"));
         var sessions = auth.registerHandlers(router, Duration.ofMinutes(5), Clock.systemUTC());
         var groups = new GroupService(db);
@@ -359,4 +368,145 @@ class GroupChatIT {
         });
         return events;
     }
+
+    @Test
+    @Timeout(90)
+    void threeClientsSendDirectAndGroupBatchesWithoutLosingCommittedIds() throws Exception {
+        var users = List.of(register("alice"), register("bravo"), register("carol"));
+        long group = createGroup(users.getFirst(), "QA", "bravo", "carol");
+        var direct = new ArrayList<Long>();
+        var inboxes = new ArrayList<BlockingQueue<JsonNode>>();
+        for (int i = 0; i < users.size(); i++) {
+            var user = users.get(i);
+            var peer = users.get((i + 1) % users.size());
+            direct.add(request(user.wire(), "CHAT_OPEN", Protocol.object().put("userId", peer.id()))
+                    .required("conversationId").asLong());
+            var inbox = new LinkedBlockingQueue<JsonNode>();
+            inboxes.add(inbox);
+            user.wire().onEvent(event -> {
+                if ("CHAT_MESSAGE".equals(event.path("event").asText())) inbox.add(event.required("payload"));
+            });
+        }
+
+        int rounds = 20;
+        int total = rounds * users.size() * 2;
+        assertEquals(0, count("SELECT count(*) FROM messages"));
+        var barrier = new CyclicBarrier(users.size());
+        var acks = new ConcurrentHashMap<Long, JsonNode>();
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var jobs = new ArrayList<Future<Void>>();
+            for (int i = 0; i < users.size(); i++) {
+                var user = users.get(i);
+                long conversation = direct.get(i);
+                jobs.add(pool.submit(() -> {
+                    long last = 0;
+                    for (int n = 0; n < rounds; n++) {
+                        barrier.await(15, TimeUnit.SECONDS);
+                        for (long target : new long[]{conversation, group}) {
+                            String key = user.id() + "-" + target + "-" + n;
+                            var ack = send(user, target, key, key);
+                            long id = ack.required("messageId").asLong();
+                            assertEquals(user.id(), ack.required("senderId").asLong());
+                            assertEquals(target, ack.required("conversationId").asLong());
+                            assertEquals(key, ack.required("clientMessageId").asText());
+                            assertEquals(key, ack.required("text").asText());
+                            assertTrue(id > last, "Sequential sends must advance the cursor");
+                            assertNull(acks.putIfAbsent(id, ack));
+                            last = id;
+                        }
+                    }
+                    return null;
+                }));
+            }
+            for (var job : jobs) job.get(60, TimeUnit.SECONDS);
+        }
+        assertEquals(total, acks.size());
+        for (int i = 0; i < users.size(); i++) {
+            var user = users.get(i);
+            long incoming = direct.get((i + users.size() - 1) % users.size());
+            var expected = new HashMap<Long, JsonNode>();
+            acks.forEach((id, ack) -> {
+                long target = ack.required("conversationId").asLong();
+                if (target == incoming || (target == group && ack.required("senderId").asLong() != user.id()))
+                    expected.put(id, ack);
+            });
+            var inbox = inboxes.get(i);
+            while (!expected.isEmpty()) {
+                var event = inbox.poll(10, TimeUnit.SECONDS);
+                assertNotNull(event, () -> "Missing IDs " + expected.keySet());
+                assertEquals(expected.remove(event.required("messageId").asLong()), event);
+            }
+            assertNull(inbox.poll(200, TimeUnit.MILLISECONDS));
+            var history = request(user.wire(), "CHAT_HISTORY", Protocol.object()
+                    .put("conversationId", group).put("limit", 100)).required("messages");
+            var groupIds = acks.keySet().stream()
+                    .filter(id -> acks.get(id).required("conversationId").asLong() == group).sorted().toList();
+            assertEquals(groupIds.size(), history.size());
+            for (int j = 0; j < groupIds.size(); j++)
+                assertEquals(groupIds.get(j), history.get(j).required("messageId").asLong());
+        }
+        // Replaying a request must return the original ACK and leave the persisted set unchanged.
+        for (var user : users) {
+            String key = user.id() + "-" + group + "-0";
+            var retry = send(user, group, key, key);
+            assertEquals(key, retry.required("clientMessageId").asText());
+            assertEquals(acks.get(retry.required("messageId").asLong()), retry);
+        }
+        var remaining = new HashMap<>(acks);
+        try (var q = fixture.createStatement(); var rows = q.executeQuery(
+                "SELECT message_id, conversation_id, sender_id, client_message_id, body_text FROM messages")) {
+            while (rows.next()) {
+                var ack = remaining.remove(rows.getLong(1));
+                assertNotNull(ack);
+                assertEquals(ack.required("conversationId").asLong(), rows.getLong(2));
+                assertEquals(ack.required("senderId").asLong(), rows.getLong(3));
+                assertEquals(ack.required("clientMessageId").asText(), rows.getString(4));
+                assertEquals(ack.required("text").asText(), rows.getString(5));
+            }
+        }
+        assertTrue(remaining.isEmpty(), () -> "Lost ACKs " + remaining.keySet());
+        System.out.printf("QA-01 clients=3 rows=0->%d retries=3 ids=%s%n", total, new TreeSet<>(acks.keySet()));
+    }
+
+    @Test
+    @Timeout(60)
+    void repeatedLogoutResumeAndTruncatedRequestsReleaseHandlers() throws Exception {
+        var user = register("alice");
+        for (int i = 0; i < 8; i++) {
+            try (var client = user.wire()) {
+                request(client, "QA_THREAD", Protocol.object());
+                request(client, "AUTH_LOGOUT", Protocol.object().put("sessionToken", user.token()));
+            }
+            awaitHandlerExit();
+            assertEquals(0, count("SELECT count(*) FROM user_sessions WHERE ended_at IS NULL"));
+            try (var socket = new Socket("127.0.0.1", port)) {
+                socket.setSoTimeout(5000);
+                var out = socket.getOutputStream();
+                Protocol.write(out, Protocol.request("QA_THREAD", "probe", Protocol.object()));
+                assertTrue(Protocol.read(socket.getInputStream()).required("ok").asBoolean());
+                out.write("{\"version\":1,\"type\":\"AUTH_LOGIN\"".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            awaitHandlerExit();
+            if (i == 7) break;
+            String token;
+            try (var next = wire()) {
+                token = request(next, "AUTH_LOGIN", Protocol.object().put("identifier", "alice")
+                        .put("password", "ChatTest@2026").put("role", "USER")).required("sessionToken").asText();
+                request(next, "QA_THREAD", Protocol.object());
+            }
+            awaitHandlerExit();
+            var resumed = wire();
+            request(resumed, "AUTH_RESUME", Protocol.object().put("sessionToken", token));
+            assertEquals(1, count("SELECT count(*) FROM user_sessions WHERE ended_at IS NULL"));
+            user = new User(user.id(), token, resumed);
+        }
+        System.out.println("QA-01 logout=8 resume=7 truncated=8 handlers joined=23 open sessions=0");
+    }
+
+    private void awaitHandlerExit() throws InterruptedException {
+        var handler = handlers.poll(5, TimeUnit.SECONDS);
+        assertNotNull(handler);
+        assertTrue(handler.join(Duration.ofSeconds(5)), () -> "Handler still alive: " + handler);
+    }
+
 }

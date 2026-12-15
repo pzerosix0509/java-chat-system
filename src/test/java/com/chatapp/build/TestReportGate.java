@@ -24,6 +24,9 @@ public final class TestReportGate {
             check(target.resolve("failsafe-reports"), "SeedDataIT");
             check(target.resolve("failsafe-reports"), "AccountAuthIT");
             check(target.resolve("failsafe-reports"), "DirectMessageIT");
+            check(target.resolve("failsafe-reports"), "GroupChatIT");
+            check(target.resolve("failsafe-reports"), "PingIT");
+            check(target.resolve("failsafe-reports"), "SecurityAuditIT");
         }
         if (Boolean.parseBoolean(args[2])) {
             check(target.resolve("failsafe-reports"), "JavaFxBootstrapIT");
