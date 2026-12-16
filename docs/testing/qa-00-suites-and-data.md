@@ -32,7 +32,7 @@ mật khẩu mới, SMTP password và LLM key được che khỏi kết quả ch
 | Data ID | Chuẩn bị và oracle |
 |---|---|
 | QA_CONFIG | JDK 21, wrapper và profile theo CORE-01. Tạo hai cấu hình riêng với cổng/URL khác nhau; dùng service PostgreSQL test, không dùng DB demo. Ghi kết quả của từng máy. |
-| QA_DB | Dùng runner DATA-01 để tạo fresh, include, legacy và rollback. Fixture legacy từ commit 22d21a4 trong src/test/resources/data01. Mong đợi 19 bảng, 33 FK, 28 CHECK, 58 index, 3 trigger theo baseline; đọc lại nếu schema cố ý đổi. Seed replay giữ fingerprint. |
+| QA_DB | Dùng runner DATA-01 để tạo fresh, include, legacy và rollback. Fixture legacy từ commit 22d21a4 trong src/test/resources/data01. Catalog hiện hành có 22 bảng ứng dụng; đối chiếu FK, CHECK, index và trigger theo bộ kiểm tra DATA-01. Seed replay giữ fingerprint. |
 | QA_SOCKET | Chạy server ứng viên với file ngoài và cổng test. Client thật hoặc harness dùng packet được tài liệu CORE-02 quy định. Tách mỗi kết nối, gắn requestId khác nhau, dùng packet hợp lệ/sai type/sai version/JSON lỗi. |
 | QA_AUTH | Dùng demo_admin, demo_an, demo_locked từ seed và tạo User mới có username/email riêng. Tạo tài khoản DELETED qua Admin/fixture kiểm thử. Kiểm tra session ở ngay trước/đúng/sau điểm hết hạn bằng Clock trong unit; integration dùng timeout thử được mô tả và đợi theo trạng thái server. |
 | QA_CHAT | Dùng demo_an và demo_binh trong chat trực tiếp. Gửi chuỗi có run ID và thứ tự 1–3; giữ clientMessageId của lần retry. Giữ ACK, event ID, thứ tự và bản ghi DB trước/sau. Thêm đủ tin để đi qua ít nhất hai trang; thêm một tin chứa %, _ và dấu nháy. |
