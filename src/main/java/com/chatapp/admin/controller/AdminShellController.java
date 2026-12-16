@@ -33,6 +33,7 @@ public class AdminShellController {
     public void setAuthService(AdminAuthService authService) {
         this.authService = authService;
         com.chatapp.admin.service.UserManagementService.getInstance().attach(authService.transport());
+        if (dashboardController != null) dashboardController.load(new StatisticsService(authService.transport()));
         authService.transport().observe(state -> Platform.runLater(() -> {
             if (loggingOut || contentHost.getScene() == null) return;
             switch (state) {
@@ -213,9 +214,14 @@ public class AdminShellController {
             if (adminProfile != null) {
                 dashboardController.setAdminProfile(adminProfile);
             }
+            if (authService != null) dashboardController.load(new StatisticsService(authService.transport()));
             return;
         }
 
+        if (route == AdminRoute.ACTIVE_USERS && authService != null) {
+            loader.<ActiveUsersController>getController().load(new StatisticsService(authService.transport()));
+            return;
+        }
         if (route == AdminRoute.NEW_USERS && authService != null) {
             loader.<NewUsersController>getController().load(new StatisticsService(authService.transport()));
             return;

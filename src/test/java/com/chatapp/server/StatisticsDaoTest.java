@@ -22,6 +22,14 @@ class StatisticsDaoTest {
         assertThrows(Protocol.Failure.class, () -> StatisticsDao.dateRange(to, from));
     }
 
+    @Test void convertsVietnamYearBoundariesAndRejectsUnsupportedYears() throws Exception {
+        var year = StatisticsDao.yearRange(2026);
+        assertEquals(Instant.parse("2025-12-31T17:00:00Z"), year.start().toInstant());
+        assertEquals(Instant.parse("2026-12-31T17:00:00Z"), year.endExclusive().toInstant());
+        assertThrows(Protocol.Failure.class, () -> StatisticsDao.yearRange(0));
+        assertThrows(Protocol.Failure.class, () -> StatisticsDao.yearRange(10_000));
+    }
+
     @Test void validatesZeroAndOnlyRecognizedSortAndComparison() throws Exception {
         assertEquals(0L, StatisticsDao.nonnegative(Protocol.object().put("count", 0), "count"));
         assertEquals(Long.MAX_VALUE, StatisticsDao.nonnegative(Protocol.object().put("count", Long.MAX_VALUE), "count"));

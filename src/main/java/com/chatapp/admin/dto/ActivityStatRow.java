@@ -5,9 +5,10 @@ import java.util.Objects;
 
 public record ActivityStatRow(
     UserRow user,
-    int appOpenCount,
-    int peopleChattedCount,
-    int groupsChattedCount,
+    long appOpenCount,
+    long peopleChattedCount,
+    long groupsChattedCount,
+    long activityCount,
     LocalDateTime lastActivityAt
 ) {
     public ActivityStatRow {
@@ -15,7 +16,7 @@ public record ActivityStatRow(
         Objects.requireNonNull(lastActivityAt, "lastActivityAt");
         if (appOpenCount < 0
             || peopleChattedCount < 0
-            || groupsChattedCount < 0) {
+            || groupsChattedCount < 0 || activityCount < 0) {
             throw new IllegalArgumentException(
                 "Chỉ số hoạt động không được âm"
             );

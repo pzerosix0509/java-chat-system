@@ -3,7 +3,10 @@ package com.chatapp.admin.component;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.TextField;
+import java.util.function.Consumer;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -20,6 +23,7 @@ public final class ChartPane extends VBox {
     private final Label titleLabel = new Label();
     private final Label descriptionLabel = new Label();
     private final Label typeLabel = new Label();
+    private final HBox yearControls = new HBox(6);
     private final StackPane chartHost = new StackPane();
     private final HBox statsBox = new HBox(8);
     private final Label insightValueLabel = new Label();
@@ -43,6 +47,8 @@ public final class ChartPane extends VBox {
         HBox.setHgrow(heading, Priority.ALWAYS);
 
         HBox header = new HBox(12, heading, typeLabel);
+        yearControls.setAlignment(Pos.CENTER_RIGHT);
+        yearControls.getStyleClass().add("dashboard-card-header");
         header.setAlignment(Pos.CENTER_LEFT);
         header.getStyleClass().add("dashboard-card-header");
 
@@ -87,6 +93,7 @@ public final class ChartPane extends VBox {
 
         getChildren().addAll(
             header,
+            yearControls,
             chartHost,
             statsBox,
             insightBox
@@ -101,6 +108,24 @@ public final class ChartPane extends VBox {
         titleLabel.setText(title);
         descriptionLabel.setText(description);
         typeLabel.setText(type);
+    }
+
+    public void configureYear(int year, Consumer<String> apply) {
+        var input = new TextField(Integer.toString(year));
+        input.setPrefColumnCount(5);
+        input.setAccessibleText("Năm thống kê");
+        input.getStyleClass().add("filter-input");
+        var button = new Button("Xem");
+        button.getStyleClass().addAll("button-outline", "filter-button");
+        input.setOnAction(event -> apply.accept(input.getText()));
+        button.setOnAction(event -> apply.accept(input.getText()));
+        yearControls.getChildren().setAll(new Label("Năm"), input, button);
+    }
+
+    public void reloadYear() {
+        if (yearControls.getChildren().size() == 3) {
+            ((Button) yearControls.getChildren().getLast()).fire();
+        }
     }
 
     public void setChart(Node chart) {

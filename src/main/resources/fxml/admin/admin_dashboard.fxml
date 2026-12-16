@@ -43,6 +43,11 @@
 
             </HBox>
 
+            <HBox alignment="CENTER_RIGHT" spacing="10">
+                <Label fx:id="dashboardStatus" styleClass="dashboard-user-meta" />
+                <Button text="Làm mới" onAction="#refresh" styleClass="button-outline,filter-button" />
+            </HBox>
+
             <HBox spacing="15"
                   fillHeight="true"
                   styleClass="dashboard-metrics">
