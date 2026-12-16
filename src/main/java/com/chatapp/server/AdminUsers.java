@@ -78,8 +78,10 @@ record AdminUsers(DbUtil database, PasswordHasher passwords, ServerSessionManage
 
     ObjectNode execute(Connection db,String action,ObjectNode p) throws SQLException {
         if(action.equals("LIST_USERS") || action.equals("GET_USER")) releaseExpired(db,null);
-        int offset=p.path("offset").asInt();
-        check(offset>=0);
+        var offsetNode = p.get("offset");
+        check(offsetNode == null || (offsetNode.isIntegralNumber() && offsetNode.canConvertToInt()
+            && offsetNode.intValue() >= 0));
+        int offset = offsetNode == null ? 0 : offsetNode.intValue();
         if (action.equals("LIST_USERS")) {
             String keyword = p.path("keyword").asText("");
             String status = p.path("status").asText("");

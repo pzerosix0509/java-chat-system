@@ -33,8 +33,8 @@ Biến CHATAPP_DATA01_DB_URL chỉ cần khi bật postgres-it. Thiếu điều 
 | Nhóm ca | Mục tiêu và expected | Evidence |
 |---|---|---|
 | TC-DATA-001 | Bản nộp khớp schema và migration gốc | summary.json, SHA-256 |
-| 002–004 | DB trống, script độc lập, đủ 19 bảng và chạy report | psql.log |
-| 005–006 | Seed lần hai và hai phiên đồng thời giữ nguyên mọi dòng | Fingerprint 19 bảng |
+| 002–004 | DB trống, script độc lập, đủ 22 bảng ứng dụng và chạy report | psql.log |
+| 005–006 | Seed lần hai và hai phiên đồng thời giữ nguyên mọi dòng | Fingerprint 22 bảng |
 | 007–008 | An có bạn trực tiếp/cấp hai 1/1, 23 phiên trong 2 năm | SQL assert |
 | NEG | Duplicate/FK/CHECK, trạng thái, thời gian, subtype, khóa và tin mã hóa bị từ chối với SQLSTATE | psql.log |
 | 009 | Username/email khác hoa thường được chấp nhận, rollback dữ liệu thử | SQL assert |

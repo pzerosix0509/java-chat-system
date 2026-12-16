@@ -272,6 +272,11 @@ public class AdminDashboardController {
             for (int month = 1; month <= values.size(); month++) {
                 series.getData().add(new XYChart.Data<>("T" + month, values.get(month - 1)));
             }
+            var axis = (NumberAxis) series.getChart().getYAxis();
+            long peak = Collections.max(values);
+            double step = Math.max(1, Math.ceil(peak / 5.0));
+            axis.setUpperBound(Math.max(step, Math.ceil((peak + 1.0) / step) * step));
+            axis.setTickUnit(step);
             renderChartStats(pane, values, registration, year);
         }));
     }
@@ -318,7 +323,10 @@ public class AdminDashboardController {
     }
 
     private void configureNumberAxis(NumberAxis axis) {
-        axis.setForceZeroInRange(true);
+        axis.setAutoRanging(false);
+        axis.setLowerBound(0);
+        axis.setUpperBound(1);
+        axis.setTickUnit(1);
         axis.setMinorTickVisible(false);
         axis.setTickLabelFormatter(new javafx.util.StringConverter<>() {
             @Override public String toString(Number value) {
