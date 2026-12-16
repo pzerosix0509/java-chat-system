@@ -35,15 +35,19 @@
             </HBox>
             <HBox spacing="10" alignment="BOTTOM_LEFT">
                 <VBox spacing="6" styleClass="filter-field">
-                    <Label text="CHỈ SỐ" styleClass="filter-label" />
-                    <ComboBox fx:id="metricFilter" prefWidth="180" styleClass="filter-input" />
+                    <Label text="SẮP XẾP" styleClass="filter-label" />
+                    <ComboBox fx:id="sortFilter" prefWidth="135" styleClass="filter-input" />
+                </VBox>
+                <VBox spacing="6" styleClass="filter-field">
+                    <Label text="THỨ TỰ" styleClass="filter-label" />
+                    <ComboBox fx:id="directionFilter" prefWidth="120" styleClass="filter-input" />
                 </VBox>
                 <VBox spacing="6" styleClass="filter-field">
                     <Label text="SO SÁNH" styleClass="filter-label" />
                     <ComboBox fx:id="comparisonFilter" prefWidth="125" styleClass="filter-input" />
                 </VBox>
                 <VBox spacing="6" styleClass="filter-field">
-                    <Label text="GIÁ TRỊ" styleClass="filter-label" />
+                    <Label text="TỔNG HOẠT ĐỘNG" styleClass="filter-label" />
                     <TextField fx:id="metricValueField" promptText="Nhập số"
                                onAction="#applyFilters" prefWidth="105" styleClass="filter-input" />
                 </VBox>
@@ -66,6 +70,8 @@
                 <TableColumn fx:id="opensColumn" text="MỞ ỨNG DỤNG" prefWidth="125" />
                 <TableColumn fx:id="peopleColumn" text="NGƯỜI ĐÃ CHAT" prefWidth="130" />
                 <TableColumn fx:id="groupsColumn" text="NHÓM ĐÃ CHAT" prefWidth="130" />
+                <TableColumn fx:id="activityColumn" text="TỔNG HOẠT ĐỘNG" prefWidth="130" />
+                <TableColumn fx:id="createdColumn" text="NGÀY TẠO" prefWidth="150" />
                 <TableColumn fx:id="lastActivityColumn" text="HOẠT ĐỘNG GẦN NHẤT" prefWidth="180" />
             </columns>
         </SortableTableView>

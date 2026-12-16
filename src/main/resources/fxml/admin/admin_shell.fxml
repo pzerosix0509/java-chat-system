@@ -220,10 +220,6 @@
                         </graphic>
                     </Button>
 
-                    <Label text="3"
-                           styleClass="notification-badge"
-                           StackPane.alignment="TOP_RIGHT"/>
-
                 </StackPane>
 
                 <!-- Thông tin Admin -->

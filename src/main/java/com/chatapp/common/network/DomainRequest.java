@@ -27,6 +27,8 @@ public enum DomainRequest {
     ADMIN_LOGIN_HISTORY(AdminHistoryPage.class), ADMIN_LIST_GROUPS(AdminGroupList.class),
     ADMIN_GET_GROUP(AdminGroupDetail.class), ADMIN_LIST_SPAM_REPORTS(AdminSpamList.class),
     ADMIN_GET_SPAM_REPORT(AdminSpamDetail.class), ADMIN_REVIEW_SPAM_REPORT(AdminSpamReview.class), ADMIN_LIST_NEW_USERS(AdminRegistrationStats.class), ADMIN_LIST_FRIEND_COUNTS(AdminFriendStats.class),
+    ADMIN_LIST_ACTIVE_USERS(AdminActivityStats.class),
+    ADMIN_GET_MONTHLY_STATISTICS(AdminMonthlyStats.class), ADMIN_GET_DASHBOARD_SUMMARY(AdminDashboardSummary.class),
     LLM_REWRITE(Rewrite.class);
 
     public record AdminGroupList(String keyword, String sortBy, String direction, long offset) {}
@@ -39,6 +41,11 @@ public enum DomainRequest {
                                          String sortBy, String direction, long offset) {}
     public record AdminFriendStats(String keyword, String comparison, Long count,
                                   String sortBy, String direction, long offset) {}
+
+    public record AdminActivityStats(String keyword, String from, String to, String comparison,
+                                     Long count, String sortBy, String direction, long offset) {}
+    public record AdminMonthlyStats(int year, String metric) {}
+    public record AdminDashboardSummary() {}
 
     // Keep projections with user-entered text below the protocol frame limit.
     public static final int ADMIN_PAGE_SIZE = 10;

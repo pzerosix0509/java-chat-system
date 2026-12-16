@@ -196,6 +196,128 @@ class GroupChatIT {
         assertTrue(pageTwo.path("items").get(0).path("user_id").asLong() > cursor);
     }
 
+    @Test
+    void adminActivityReadsRealClientEventsAndCountsDistinctPeersGroupsAndMonthlyUsers() throws Exception {
+        execute(Files.readString(Path.of("database/sql/schema/50_reports_and_llm.sql")));
+        var firstAlice = register("statsalice");
+        var bob = register("statsbob");
+        var carol = register("statscarol");
+        var adminAccount = register("statsadmin");
+        execute("UPDATE user_roles SET role_id=(SELECT role_id FROM roles WHERE role_code='ADMIN') WHERE user_id="
+            + adminAccount.id());
+        var admin = wire();
+        request(admin, "AUTH_LOGIN", statsLogin("statsadmin", "ADMIN"));
+        String activity = "ADMIN_LIST_ACTIVE_USERS";
+        String monthly = "ADMIN_GET_MONTHLY_STATISTICS";
+        String dashboard = "ADMIN_GET_DASHBOARD_SUMMARY";
+        for (String packet : List.of(activity, monthly, dashboard)) {
+            assertEquals("FORBIDDEN", failure(() -> request(bob.wire(), packet, Protocol.object())));
+        }
+        try (var anonymous = wire()) {
+            assertEquals("INVALID_SESSION", failure(() -> request(anonymous, dashboard, Protocol.object())));
+        }
+        assertEquals("VALIDATION", failure(() -> request(admin, monthly, Protocol.object().put("year", 0))));
+        assertEquals("VALIDATION", failure(() -> request(admin, monthly,
+            Protocol.object().put("year", 2026).put("metric", "INVALID"))));
+
+        var compact = Protocol.object().put("keyword", "ALICE");
+        assertEquals(0, request(admin, activity, compact).at("/items/0/people_chatted_with").asLong());
+        var secondWire = wire();
+        var secondLogin = request(secondWire, "AUTH_LOGIN", statsLogin("statsalice", "USER"));
+        var alice = new User(firstAlice.id(), secondLogin.path("sessionToken").asText(), secondWire);
+        long direct = request(alice.wire(), "CHAT_OPEN", Protocol.object().put("userId", bob.id()))
+            .path("conversationId").asLong();
+        long anotherPeer = request(alice.wire(), "CHAT_OPEN", Protocol.object().put("userId", carol.id()))
+            .path("conversationId").asLong();
+        long group = createGroup(alice, "Stats group", "statsbob");
+        long anotherGroup = createGroup(alice, "Stats other group", "statsbob");
+        send(alice, direct, "stats-1", "One");
+        send(alice, direct, "stats-1", "One");
+        send(alice, direct, "stats-2", "Two");
+        send(alice, anotherPeer, "stats-3", "Other peer");
+        send(alice, group, "stats-4", "One");
+        send(alice, group, "stats-5", "Two");
+        send(alice, anotherGroup, "stats-6", "Other group");
+        assertEquals("FORBIDDEN", failure(() -> request(alice.wire(), activity, compact)));
+
+        var row = request(admin, activity, compact).at("/items/0");
+        assertEquals("statsalice", row.path("username").asText());
+        assertEquals(2, row.path("app_open_count").asLong());
+        assertEquals(2, row.path("people_chatted_with").asLong());
+        assertEquals(2, row.path("groups_chatted_in").asLong());
+        assertEquals(8, row.path("activity_count").asLong());
+        assertEquals(0, request(admin, activity, Protocol.object().put("keyword", "statsbob"))
+            .at("/items/0/people_chatted_with").asLong());
+        assertEquals(1, request(admin, activity, compact.deepCopy().put("count", 8).put("comparison", "EQ"))
+            .path("items").size());
+        assertEquals(1, request(admin, activity, compact.deepCopy().put("count", 7).put("comparison", "GT"))
+            .path("items").size());
+        assertEquals(1, request(admin, activity, compact.deepCopy().put("count", 9).put("comparison", "LT"))
+            .path("items").size());
+        assertEquals(0, request(admin, activity, compact.deepCopy().put("count", 8).put("comparison", "LT"))
+            .path("items").size());
+        assertEquals("statsalice", request(admin, activity, Protocol.object().put("sortBy", "NAME")
+            .put("direction", "ASC")).at("/items/0/username").asText());
+
+        var summary = request(admin, dashboard, Protocol.object());
+        assertEquals(3, summary.path("total_users").asLong());
+        assertEquals(3, summary.path("active_users").asLong());
+        assertEquals(2, summary.path("groups").asLong());
+        assertEquals(0, summary.path("pending_reports").asLong());
+        assertEquals("statsalice", summary.at("/recentUsers/0/username").asText());
+        assertEquals(3, summary.path("newUsers").size());
+
+        // Seed closed historical sessions at exact timezone boundaries without invalidating live bindings.
+        insertHistoricalSession(alice, "2019-12-31T17:00:00Z", "2019-12-31T18:00:00Z");
+        insertHistoricalSession(alice, "2020-01-01T16:30:00Z", "2020-01-01T18:00:00Z");
+        insertHistoricalSession(bob, "2020-01-01T17:00:00Z", "2020-01-01T19:00:00Z");
+        insertHistoricalSession(alice, "2020-01-31T17:00:00Z", "2020-01-31T18:00:00Z");
+        insertHistoricalSession(bob, "2020-12-31T17:00:00Z", "2020-12-31T18:00:00Z");
+        var day = Protocol.object().put("from", "2020-01-02").put("to", "2020-01-02");
+        assertTrue(request(admin, activity, day.deepCopy().put("keyword", "statsalice")).path("items").isEmpty());
+        assertEquals("statsbob", request(admin, activity, day).at("/items/0/username").asText());
+        execute("UPDATE users SET created_at='2019-12-31T17:00:00Z' WHERE user_id=" + alice.id());
+        execute("UPDATE users SET created_at='2019-12-31T16:59:59.999999Z' WHERE user_id=" + bob.id());
+        execute("UPDATE users SET created_at='2020-12-31T16:59:59.999999Z' WHERE user_id=" + carol.id());
+        var years = Protocol.object().put("year", 2020);
+        var registrations = request(admin, monthly, years.deepCopy().put("metric", "REGISTRATION")).path("items");
+        assertEquals(12, registrations.size());
+        assertEquals(1, registrations.at("/0/count").asLong());
+        assertEquals(1, registrations.at("/11/count").asLong());
+        assertEquals(0, registrations.at("/2/count").asLong());
+        var active = request(admin, monthly, years.deepCopy().put("metric", "ACTIVITY")).path("items");
+        assertEquals(12, active.size());
+        assertEquals(2, active.at("/0/count").asLong());
+        assertEquals(1, active.at("/1/count").asLong());
+        assertEquals(0, active.at("/11/count").asLong());
+        for (String metric : List.of("REGISTRATION", "ACTIVITY")) {
+            var empty = request(admin, monthly, Protocol.object().put("year", 1990).put("metric", metric)).path("items");
+            assertEquals(12, empty.size());
+            for (int month = 1; month <= 12; month++) {
+                assertEquals(month, empty.get(month - 1).path("month").asInt());
+                assertEquals(0, empty.get(month - 1).path("count").asLong());
+            }
+        }
+    }
+
+    private static ObjectNode statsLogin(String name, String role) {
+        return Protocol.object().put("identifier", name).put("password", "ChatTest@2026").put("role", role);
+    }
+
+    private void insertHistoricalSession(User user, String start, String end) throws SQLException {
+        try (var statement = fixture.prepareStatement("""
+            INSERT INTO user_sessions (user_id, session_id, started_at, last_seen_at, ended_at)
+            VALUES (?, ?, ?::timestamptz, ?::timestamptz, ?::timestamptz)
+            """)) {
+            statement.setLong(1, user.id());
+            statement.setObject(2, UUID.randomUUID());
+            statement.setString(3, start);
+            statement.setString(4, end);
+            statement.setString(5, end);
+            statement.executeUpdate();
+        }
+    }
+
     private static List<Long> groupIds(JsonNode response) {
         List<Long> ids = new ArrayList<>();
         response.path("items").forEach(row -> ids.add(row.path("conversation_id").asLong()));
