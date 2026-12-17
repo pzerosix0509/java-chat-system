@@ -19,6 +19,7 @@ import javafx.scene.layout.StackPane;
 
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DatePicker;
+import javafx.scene.control.ListCell;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.VBox;
 
@@ -28,17 +29,18 @@ import com.chatapp.user.auth.AuthValidation;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.List;
 
 import javafx.util.converter.LocalDateStringConverter;
 
 public class ProfileController {
+    private static final DateTimeFormatter BIRTH_DATE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/uuuu")
+            .withResolverStyle(ResolverStyle.STRICT);
     @FXML private StackPane profileAvatar;
     @FXML private Button backButton;
     @FXML private Node profileNavigation;
     @FXML private Node profileEditActions;
-    @FXML private Label privacyTitle;
-    @FXML private VBox privacyCard;
     @FXML private Button editButton;
     @FXML private Label profileStatusLabel;
     @FXML private Label displayNameLabel;
@@ -68,10 +70,39 @@ public class ProfileController {
         genderInput.getItems().setAll(
                 "MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY"
         );
+        genderInput.setCellFactory(list -> genderCell());
+        genderInput.setButtonCell(genderCell());
         birthDateInput.setConverter(new LocalDateStringConverter(
-                DateTimeFormatter.ISO_LOCAL_DATE,
-                DateTimeFormatter.ISO_LOCAL_DATE
-        ));
+                BIRTH_DATE_FORMAT, BIRTH_DATE_FORMAT
+        ) {
+            @Override
+            public LocalDate fromString(String text) {
+                if (text != null && text.contains("-")) {
+                    return LocalDate.parse(text.strip(), DateTimeFormatter.ISO_LOCAL_DATE);
+                }
+                return super.fromString(text);
+            }
+        });
+    }
+
+    private static ListCell<String> genderCell() {
+        return new ListCell<>() {
+            @Override
+            protected void updateItem(String code, boolean empty) {
+                super.updateItem(code, empty);
+                setText(empty ? null : genderText(code));
+            }
+        };
+    }
+
+    private static String genderText(String code) {
+        return switch (code) {
+            case "MALE" -> "Nam";
+            case "FEMALE" -> "Nữ";
+            case "OTHER" -> "Khác";
+            case "PREFER_NOT_TO_SAY" -> "Không muốn tiết lộ";
+            case null, default -> "Chưa cập nhật";
+        };
     }
 
     void onShow(Runnable backAction) {
@@ -80,7 +111,7 @@ public class ProfileController {
     }
 
     void onShowFriend(long friendId) {
-        for (var node : List.of(profileNavigation, profileEditActions, privacyTitle, privacyCard, profileReadCard)) {
+        for (var node : List.of(profileNavigation, profileEditActions, profileReadCard)) {
             node.setVisible(false);
             node.setManaged(false);
         }
@@ -160,9 +191,9 @@ public class ProfileController {
                 address == null || address.isBlank() ? "Chưa cập nhật" : address
         );
         birthDateLabel.setText(
-                profile.birthDate() == null ? "Chưa cập nhật" : profile.birthDate().toString()
+                profile.birthDate() == null ? "Chưa cập nhật" : BIRTH_DATE_FORMAT.format(profile.birthDate())
         );
-        genderLabel.setText(profile.gender());
+        genderLabel.setText(genderText(profile.gender()));
 
         String avatarText = profile.username().isBlank()
                 ? "?"
@@ -211,7 +242,7 @@ public class ProfileController {
         try {
             birthDateInput.commitValue();
         } catch (DateTimeParseException failure) {
-            profileStatusLabel.setText("Ngày sinh không hợp lệ. Hãy nhập theo dạng YYYY-MM-DD.");
+            profileStatusLabel.setText("Ngày sinh không hợp lệ. Hãy nhập theo dạng ngày/tháng/năm, ví dụ 05/09/2002.");
             return;
         }
 

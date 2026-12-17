@@ -112,7 +112,7 @@ public final class AuthValidation {
 
         if (update.email().length() > 254
                 || !EMAIL.matcher(update.email()).matches()) {
-            return Optional.of("Email không hợp lệ.");
+            return Optional.of("Địa chỉ thư điện tử không hợp lệ.");
         }
 
         return Optional.empty();
