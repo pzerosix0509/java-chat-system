@@ -74,6 +74,29 @@ class LlmSecurityTest {
                 response.set(invalid);
                 assertThrows(IOException.class, () -> fullEndpointClient.complete("REWRITE", "test"));
             }
+            var context = mapper.createArrayNode();
+            context.addObject().put("text", "Context fixture").put("mine", false).put("senderId", 7);
+            var providerReply = mapper.createObjectNode();
+            var providerMessage = providerReply.putArray("choices").addObject().putObject("message");
+            providerMessage.put("content", "[\"Option A\",\"Option B\",\"Option C\"]");
+            response.set(providerReply.toString());
+            assertEquals(java.util.List.of("Option A", "Option B", "Option C"),
+                    fullEndpointClient.suggest(context, "Draft fixture").options());
+            var messages = mapper.readTree(input.get()).path("messages");
+            assertEquals("system", messages.get(0).path("role").asText());
+            assertFalse(messages.get(0).path("content").asText().contains("Context fixture"));
+            assertEquals("user", messages.get(1).path("role").asText());
+            var userPayload = mapper.readTree(messages.get(1).path("content").asText());
+            assertEquals("Draft fixture", userPayload.path("input").asText());
+            assertEquals(context, userPayload.path("context"));
+            for (String invalid : new String[]{"[\"A\",\"B\"]", "[\"A\",\"A\",\"C\"]",
+                    "[\"A\",\"B\",\"C\",\"D\"]", "[\"A\",\"B\",\"C\"] true"}) {
+                providerMessage.put("content", invalid);
+                response.set(providerReply.toString());
+                var error = assertThrows(LlmClient.ProviderFailure.class,
+                        () -> fullEndpointClient.suggest(context, "Draft fixture"));
+                assertEquals("LLM_FORMAT", error.code());
+            }
             for (var expected : java.util.Map.of(401, "LLM_AUTH", 403, "LLM_AUTH",
                     404, "LLM_ENDPOINT_MODEL", 429, "LLM_RATE_LIMIT").entrySet()) {
                 status.set(expected.getKey());

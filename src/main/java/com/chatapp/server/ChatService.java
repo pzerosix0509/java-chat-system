@@ -123,6 +123,11 @@ public final class ChatService {
 
     public List<MessageDao.Row> search(long actor, UUID session, Long conversation, String term,
                                        Long before, int limit) throws SQLException {
+        return search(actor, session, conversation, term, before, limit, false);
+    }
+
+    public List<MessageDao.Row> search(long actor, UUID session, Long conversation, String term,
+                                       Long before, int limit, boolean includeEncrypted) throws SQLException {
         validateSearch(term,conversation,before,limit);
         return db.inTransaction(connection -> {
             if (conversation != null) {
@@ -130,7 +135,7 @@ public final class ChatService {
                 messages.authorize(connection,actor,session,other);
                 messages.membership(connection,conversation,actor,other);
             }
-            return messages.search(connection,actor,session,conversation,term,before,limit);
+            return messages.search(connection, actor, session, conversation, term, before, limit, includeEncrypted);
         });
     }
 

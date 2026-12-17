@@ -388,6 +388,32 @@ class GroupChatIT {
     }
 
     @Test
+    void globalMessageSearchIncludesGroupsAcrossPagesAndRespectsMembership() throws Exception {
+        var owner = register("owner");
+        var member = register("member");
+        var outsider = register("outsider");
+        long group = createGroup(owner, "Study", "member");
+        long direct = request(member.wire(), "CHAT_OPEN", Protocol.object().put("userId", owner.id()))
+                .path("conversationId").asLong();
+        long older = request(owner.wire(), "CHAT_SEND", Protocol.object().put("conversationId", group)
+                .put("clientMessageId", "group-search").put("text", "Group NEEDLE")).path("messageId").asLong();
+        long newer = request(owner.wire(), "CHAT_SEND", Protocol.object().put("conversationId", direct)
+                .put("clientMessageId", "direct-search").put("text", "Direct needle")).path("messageId").asLong();
+
+        var query = Protocol.object().put("term", "needle").put("limit", 1);
+        var first = request(member.wire(), "CHAT_SEARCH", query);
+        assertEquals(newer, first.at("/messages/0/messageId").asLong());
+        query.put("beforeMessageId", first.path("nextCursor").asLong());
+        var second = request(member.wire(), "CHAT_SEARCH", query);
+        assertEquals(older, second.at("/messages/0/messageId").asLong());
+        assertEquals(group, second.at("/messages/0/conversationId").asLong());
+        assertTrue(request(outsider.wire(), "CHAT_SEARCH", query).path("messages").isEmpty());
+
+        request(member.wire(), "GROUP_LEAVE", Protocol.object().put("conversationId", group));
+        assertTrue(request(member.wire(), "CHAT_SEARCH", query).path("messages").isEmpty());
+    }
+
+    @Test
     void groupChatFansOutToMembersAndOfflineMemberSyncsHistory() throws Exception {
         var owner = register("owner");
         var bob = register("bob");

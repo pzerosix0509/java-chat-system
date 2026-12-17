@@ -2,6 +2,7 @@ package com.chatapp.server;
 
 import com.chatapp.common.config.AppConfig;
 import com.chatapp.common.util.DbUtil;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -38,6 +39,17 @@ public final class LlmService {
             return result;
         } catch (Exception failure) {
             logSafe(userId, feature, "FAILED", null, null, safeError(failure));
+            throw failure;
+        }
+    }
+
+    public LlmClient.Suggestions suggest(long userId, JsonNode context, String input) throws Exception {
+        try {
+            var result = client.suggest(context, input);
+            log(userId, "SUGGEST_REPLY", "SUCCESS", result.inputTokens(), result.outputTokens(), null);
+            return result;
+        } catch (Exception failure) {
+            logSafe(userId, "SUGGEST_REPLY", "FAILED", null, null, safeError(failure));
             throw failure;
         }
     }
