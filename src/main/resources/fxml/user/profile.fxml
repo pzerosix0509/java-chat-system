@@ -17,7 +17,7 @@
 
     <HBox fx:id="profileNavigation" alignment="CENTER_LEFT" fillHeight="false" prefHeight="52">
         <padding><Insets left="20" right="20" top="10" /></padding>
-        <Button fx:id="backButton" focusTraversable="false" onAction="#handleBack" prefHeight="32" prefWidth="32" styleClass="chat-icon-button">
+        <Button fx:id="backButton" accessibleText="Quay lại" focusTraversable="false" onAction="#handleBack" prefHeight="32" prefWidth="32" styleClass="chat-icon-button">
             <graphic><FontIcon iconLiteral="fas-arrow-left" iconSize="16" /></graphic>
         </Button>
     </HBox>
@@ -39,7 +39,7 @@
                <HBox fx:id="profileEditActions" alignment="TOP_RIGHT" fillHeight="false" prefHeight="26.0" prefWidth="239.0">
                   <children>
             
-                                 <Button fx:id="editButton" onAction="#handleEdit" focusTraversable="false" prefHeight="24" prefWidth="24" styleClass="profile-edit-button">
+                                 <Button fx:id="editButton" accessibleText="Chỉnh sửa hồ sơ" onAction="#handleEdit" focusTraversable="false" prefHeight="24" prefWidth="24" styleClass="profile-edit-button">
                             <graphic>
                            <FontIcon iconLiteral="fas-edit" iconSize="12" />
                         </graphic>
@@ -53,7 +53,7 @@
         <VBox alignment="TOP_LEFT" maxWidth="560" spacing="10" styleClass="profile-details">
             <VBox.margin><Insets top="20" /></VBox.margin>
 
-            <Label styleClass="profile-section-title" text="Profile’s information" />
+            <Label styleClass="profile-section-title" text="Thông tin hồ sơ" />
 
             <Label fx:id="profileStatusLabel" wrapText="true" />
 
@@ -61,32 +61,32 @@
                 <padding><Insets bottom="16" left="16" right="16" top="16" /></padding>
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
-                    <Label prefWidth="88" styleClass="profile-label" text="Email:" />
+                    <Label minWidth="116" styleClass="profile-label" text="Email" />
                     <Label fx:id="emailLabel" styleClass="profile-value" wrapText="true" HBox.hgrow="ALWAYS" />
                 </HBox>
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
-                    <Label prefWidth="88" styleClass="profile-label" text="Username:" />
+                    <Label minWidth="116" styleClass="profile-label" text="Tên đăng nhập" />
                     <Label fx:id="usernameLabel" styleClass="profile-value" HBox.hgrow="ALWAYS" />
                 </HBox>
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
-                    <Label prefWidth="88" styleClass="profile-label" text="Fullname:" />
+                    <Label minWidth="116" styleClass="profile-label" text="Họ và tên" />
                     <Label fx:id="fullNameLabel" styleClass="profile-value" wrapText="true" HBox.hgrow="ALWAYS" />
                 </HBox>
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
-                    <Label prefWidth="88" styleClass="profile-label" text="Ngày sinh:" />
+                    <Label minWidth="116" styleClass="profile-label" text="Ngày sinh" />
                     <Label fx:id="birthDateLabel" styleClass="profile-value" HBox.hgrow="ALWAYS" />
                 </HBox>
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
-                    <Label prefWidth="88" styleClass="profile-label" text="Address:" />
+                    <Label minWidth="116" styleClass="profile-label" text="Địa chỉ" />
                     <Label fx:id="addressLabel" styleClass="profile-value" wrapText="true" HBox.hgrow="ALWAYS" />
                 </HBox>
 
                 <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
-                    <Label prefWidth="88" styleClass="profile-label" text="Gender:" />
+                    <Label minWidth="116" styleClass="profile-label" text="Giới tính" />
                     <Label fx:id="genderLabel" styleClass="profile-value" HBox.hgrow="ALWAYS" />
                 </HBox>
             </VBox>
@@ -100,20 +100,20 @@
                     <Insets bottom="16" left="16" right="16" top="16" />
                 </padding>
 
-                <Label text="Họ tên" styleClass="profile-label" />
+                <Label text="Họ và tên" styleClass="profile-label" />
                 <TextField fx:id="fullNameInput" styleClass="profile-edit-input" />
 
                 <Label text="Địa chỉ" styleClass="profile-label"/>
                 <TextField fx:id="addressInput" styleClass="profile-edit-input" />
 
                 <Label text="Ngày sinh" styleClass="profile-label"/>
-                <DatePicker fx:id="birthDateInput" promptText="YYYY-MM-DD"
+                <DatePicker fx:id="birthDateInput" promptText="ngày/tháng/năm"
                             maxWidth="Infinity" styleClass="profile-edit-input,profile-edit-date" />
 
                 <Label text="Giới tính" styleClass="profile-label"/>
                 <ComboBox fx:id="genderInput" maxWidth="Infinity" styleClass="profile-edit-input" />
 
-                <Label text="Email" styleClass="profile-label"/>
+                <Label text="Thư điện tử" styleClass="profile-label"/>
                 <TextField fx:id="emailInput" styleClass="profile-edit-input" />
 
                 <HBox spacing="10" alignment="CENTER_RIGHT">
@@ -121,18 +121,6 @@
                             styleClass="profile-edit-action,profile-cancel-action" />
                     <Button fx:id="saveButton" text="Lưu" onAction="#handleSave"
                             styleClass="profile-edit-action,profile-save-action" />
-                </HBox>
-            </VBox>
-
-            <Label fx:id="privacyTitle" styleClass="profile-section-title" text="Privacy &amp; Security">
-                <VBox.margin><Insets top="12" /></VBox.margin>
-            </Label>
-
-            <VBox fx:id="privacyCard" spacing="8" styleClass="profile-card">
-                <padding><Insets bottom="16" left="16" right="16" top="16" /></padding>
-                <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
-                    <Label prefWidth="88" styleClass="profile-label" text="Password:" />
-                    <Label styleClass="profile-value" text="*********" HBox.hgrow="ALWAYS" />
                 </HBox>
             </VBox>
         </VBox>

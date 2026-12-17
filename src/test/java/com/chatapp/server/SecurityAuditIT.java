@@ -1,6 +1,7 @@
 package com.chatapp.server;
 
 import com.chatapp.common.config.DatabaseConfig;
+import com.chatapp.common.llm.LlmLimits;
 import com.chatapp.common.network.ChatClient;
 import com.chatapp.common.network.Protocol;
 import com.chatapp.common.security.PasswordHasher;
@@ -263,6 +264,96 @@ class SecurityAuditIT {
         var a = register("alice");
         assertEquals("CONFIG", failure(() -> request(a.wire(), "LLM_REWRITE", Protocol.object().put("text", "fixture").put("conversationId", 99999))));
         assertEquals(1, count("SELECT count(*) FROM llm_usage_logs WHERE status='FAILED' AND error_message='IllegalStateException'"));
+    }
+
+    @Test void composerSuggestionsRejectInvalidDraftsAndContextBeforeCallingProvider() throws Exception {
+        var user = register("alice");
+        var validMessage = Protocol.object().put("senderId", 7).put("mine", false).put("text", "Tin nhắn");
+        var valid = Protocol.object().put("input", "Bản nháp");
+        valid.putArray("context").add(validMessage);
+
+        var missingInput = valid.deepCopy();
+        missingInput.remove("input");
+        var missingContext = valid.deepCopy();
+        missingContext.remove("context");
+        var blankRequest = Protocol.object().put("input", " ");
+        blankRequest.putArray("context");
+        var tooManyMessages = valid.deepCopy();
+        var rows = tooManyMessages.putArray("context");
+        for (int index = 0; index <= LlmLimits.RECENT_MESSAGES; index++) rows.add(validMessage);
+        var anonymous = wire();
+        assertEquals("INVALID_SESSION", failure(() -> request(anonymous, "LLM_SUGGEST", valid)));
+        for (var invalid : List.of(missingInput, missingContext, blankRequest, tooManyMessages,
+                valid.deepCopy().put("input", "x".repeat(LlmLimits.INPUT_LENGTH + 1)),
+                valid.deepCopy().put("input", "draft\0"))) {
+            assertEquals("VALIDATION", failure(() -> request(user.wire(), "LLM_SUGGEST", invalid)));
+        }
+
+        var invalidMessages = List.of(
+                validMessage.deepCopy().put("extra", true),
+                validMessage.deepCopy().put("mine", "false"),
+                validMessage.deepCopy().put("senderId", 7.5),
+                validMessage.deepCopy().put("senderId", java.math.BigInteger.valueOf(Long.MAX_VALUE).add(java.math.BigInteger.ONE)),
+                validMessage.deepCopy().put("senderId", 0),
+                validMessage.deepCopy().putNull("text"),
+                validMessage.deepCopy().put("text", " "),
+                validMessage.deepCopy().put("text", "x".repeat(LlmLimits.INPUT_LENGTH + 1)),
+                validMessage.deepCopy().put("text", "message\0")
+        );
+        for (var message : invalidMessages) {
+            var invalid = valid.deepCopy();
+            invalid.putArray("context").add(message);
+            assertEquals("VALIDATION", failure(() -> request(user.wire(), "LLM_SUGGEST", invalid)));
+        }
+        assertEquals(0, count("SELECT count(*) FROM llm_usage_logs"));
+        assertEquals("CONFIG", failure(() -> request(user.wire(), "LLM_SUGGEST", valid)));
+    }
+
+    @Test void composerSuggestionsReturnExactlyThreeOptionsAndHandleProviderFailures() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var calls = new LinkedBlockingQueue<JsonNode>();
+        var options = new java.util.concurrent.atomic.AtomicReference<>("[\"Một\",\"Hai\",\"Ba\"]");
+        var provider = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        provider.createContext("/", exchange -> {
+            try (exchange) {
+                calls.add(mapper.readTree(exchange.getRequestBody()));
+                var reply = Protocol.object();
+                reply.putArray("choices").addObject().putObject("message").put("content", options.get());
+                byte[] body = mapper.writeValueAsBytes(reply);
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        provider.start();
+        try {
+            server.close();
+            serving.get(10, TimeUnit.SECONDS);
+            llmConfig = new com.chatapp.common.config.AppConfig.Llm(true, "test",
+                    "http://127.0.0.1:" + provider.getAddress().getPort(), "fixture", "fixture", 5);
+            startServer();
+            var user = register("alice");
+            var payload = Protocol.object().put("input", " ");
+            payload.putArray("context").addObject().put("senderId", user.id()).put("mine", true).put("text", "Ngữ cảnh");
+            var result = request(user.wire(), "LLM_SUGGEST", payload);
+            assertEquals(mapper.readTree(options.get()), result.path("options"));
+            var call = calls.poll(5, TimeUnit.SECONDS);
+            assertNotNull(call);
+            assertEquals("system", call.at("/messages/0/role").asText());
+            assertEquals("user", call.at("/messages/1/role").asText());
+            var data = mapper.readTree(call.at("/messages/1/content").asText());
+            assertEquals("", data.path("input").asText());
+            assertEquals(1, data.path("context").size());
+            assertEquals(user.id(), data.at("/context/0/senderId").asLong());
+            assertTrue(data.at("/context/0/mine").asBoolean());
+            assertEquals("Ngữ cảnh", data.at("/context/0/text").asText());
+            assertEquals(1, count("SELECT count(*) FROM llm_usage_logs WHERE feature='SUGGEST_REPLY' AND status='SUCCESS'"));
+
+            options.set("[\"Một\",\"Hai\"]");
+            assertEquals("LLM_FORMAT", failure(() -> request(user.wire(), "LLM_SUGGEST", payload)));
+            assertEquals(1, count("SELECT count(*) FROM llm_usage_logs WHERE status='FAILED' AND error_message='LLM_FORMAT'"));
+        } finally {
+            provider.stop(0);
+        }
     }
 
     @Test void pendingLlmRequestDoesNotBlockTheChatSocket() throws Exception {

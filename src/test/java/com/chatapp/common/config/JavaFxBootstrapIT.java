@@ -154,8 +154,17 @@ class JavaFxBootstrapIT {
                  UserRoute.PROFILE,
                 UserRoute.CHANGE_PASSWORD
             )) {
-                Parent page = UserNavigator.createLoader(route.getFxmlPath()).load();
+                var loader = UserNavigator.createLoader(route.getFxmlPath());
+                Parent page = loader.load();
                 assertNotNull(page, "FXML failed: " + route.getFxmlPath());
+                if (route == UserRoute.PROFILE) {
+                    assertFalse(loader.getNamespace().containsKey("privacyCard"));
+                    assertFalse(loader.getNamespace().containsKey("privacyTitle"));
+                    var date = (DatePicker) loader.getNamespace().get("birthDateInput");
+                    var birthday = java.time.LocalDate.of(2002, 9, 5);
+                    assertEquals("05/09/2002", date.getConverter().toString(birthday));
+                    assertEquals(birthday, date.getConverter().fromString("05/09/2002"));
+                }
             }
         });
     }
@@ -364,7 +373,7 @@ class JavaFxBootstrapIT {
         com.chatapp.server.PublicTestHandlers.register(router, "FRIEND_PROFILE_GET", (payload, events) -> {
             requestedFriend.complete(payload.path("friendId").asLong());
             return Protocol.object().put("username", "bob").put("fullName", "Bob")
-                    .put("email", "bob@example.test").put("gender", "OTHER");
+                    .put("email", "bob@example.test").put("gender", "OTHER").put("birthDate", "2002-09-05");
         });
         com.chatapp.server.PublicTestHandlers.register(router, "REPORT_CREATE", (payload, events) -> {
             submittedReport.complete(payload);
@@ -420,6 +429,8 @@ class JavaFxBootstrapIT {
                 onFxThread(() -> {
                     assertFalse(popup.get().getScene().lookup("#profileNavigation").isVisible());
                     assertFalse(popup.get().getScene().lookup("#profileEditActions").isVisible());
+                    assertEquals("Khác", ((Label) popup.get().getScene().lookup("#genderLabel")).getText());
+                    assertEquals("05/09/2002", ((Label) popup.get().getScene().lookup("#birthDateLabel")).getText());
                     popup.get().close();
                     assertSame(loader.getRoot(), owner.get().getScene().getRoot());
                     assertEquals(0, conversations.getSelectionModel().getSelectedIndex());
