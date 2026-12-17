@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -169,6 +170,37 @@ public final class ChatClientChatGateway implements ChatGateway {
         if (conversation != null) payload.put("conversationId", conversation);
         if (before != null) payload.put("beforeMessageId", before);
         return exchange("CHAT_SEARCH", payload).thenApply(response -> parseHistory(response, 0));
+    }
+
+    @Override
+    public CompletableFuture<SearchPage> searchGlobally(String term, Long before, int limit, GroupCryptoClient identity) {
+        if (identity == null) return ChatGateway.super.searchGlobally(term, before, limit, null);
+        var payload = Protocol.object().put("term", term).put("limit", limit).put("includeEncrypted", true);
+        if (before != null) payload.put("beforeMessageId", before);
+        String needle = term.toLowerCase(Locale.ROOT);
+        return exchange("CHAT_SEARCH", payload).thenCompose(response -> {
+            var rows = response.path("result").path("messages");
+            if (!rows.isArray()) throw new IllegalStateException("Kết quả tìm kiếm không hợp lệ.");
+            if (rows.isEmpty()) return CompletableFuture.completedFuture(new SearchPage(List.of(), null));
+            long cursor = rows.get(rows.size() - 1).path("messageId").asLong();
+            if (cursor <= 0 || (before != null && cursor >= before)) {
+                throw new IllegalStateException("Không thể tiếp tục tìm kiếm tin nhắn.");
+            }
+            var jobs = new ArrayList<CompletableFuture<ChatMessageView>>();
+            for (JsonNode row : rows) {
+                if (row.hasNonNull("ciphertext")) {
+                    jobs.add(identity.decrypt(row).thenApply(plain -> {
+                        var message = parseMessage(plain, 0);
+                        return message.text().toLowerCase(Locale.ROOT).contains(needle) ? message : null;
+                    }).exceptionally(error -> null));
+                } else {
+                    jobs.add(CompletableFuture.completedFuture(parseMessage(row, 0)));
+                }
+            }
+            return CompletableFuture.allOf(jobs.toArray(CompletableFuture[]::new)).thenApply(ignored ->
+                    new SearchPage(jobs.stream().map(CompletableFuture::join).filter(java.util.Objects::nonNull).toList(),
+                            cursor));
+        });
     }
 
     private CompletableFuture<ObjectNode> exchange(String type, ObjectNode payload) {

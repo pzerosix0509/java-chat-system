@@ -2,7 +2,10 @@ package com.chatapp.server;
 
 import com.chatapp.common.network.DomainRequest;
 import com.chatapp.common.network.Protocol;
+import com.chatapp.common.llm.LlmLimits;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.nio.charset.StandardCharsets;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,15 +21,28 @@ public final class LlmHandler {
     }
 
     public void registerHandlers(MessageRouter router) {
-        router.register(DomainRequest.LLM_REWRITE.name(), (payload, peer) -> handle(router, payload, peer));
+        router.register(DomainRequest.LLM_REWRITE.name(), (payload, peer) -> handle(router, payload, peer, false));
+        router.register(DomainRequest.LLM_SUGGEST.name(), (payload, peer) -> handle(router, payload, peer, true));
     }
 
-    private ObjectNode handle(MessageRouter router, ObjectNode payload, MessageRouter.Events peer) throws Protocol.Failure {
+    private ObjectNode handle(MessageRouter router, ObjectNode payload, MessageRouter.Events peer, boolean suggest) throws Protocol.Failure {
         long userId = router.authenticatedUserId(peer);
         accountAuth.requireUserRole(userId);
         String text = payload.path("text").isTextual() ? payload.path("text").textValue() : "";
         String mode = payload.has("mode") ? payload.path("mode").textValue() : "REWRITE";
         try {
+            if (suggest) {
+                String input = payload.path("input").textValue();
+                var context = payload.path("context");
+                validateContext(input, context);
+                var reply = Protocol.object();
+                var options = reply.putArray("options");
+                llm.suggest(userId, context, input.strip()).options().forEach(options::add);
+                if (reply.toString().getBytes(StandardCharsets.UTF_8).length > Protocol.MAX_FRAME_BYTES - 2048) {
+                    throw new LlmClient.ProviderFailure("LLM_FORMAT", "Gợi ý quá dài. Vui lòng thử lại.");
+                }
+                return reply;
+            }
             if (mode == null) throw new IllegalArgumentException("Unsupported LLM mode.");
             LlmClient.Result result = llm.assist(userId, mode, text);
             return Protocol.object().put("text", result.text()).put("mode", "SUGGEST_REPLY".equalsIgnoreCase(mode) ? "SUGGEST_REPLY" : "REWRITE");
@@ -42,6 +58,23 @@ public final class LlmHandler {
         } catch (Exception failure) {
             LOG.warn("LLM assist failed ({})", failure.getClass().getSimpleName());
             throw new Protocol.Failure("LLM_ERROR", "Không thể gọi LLM lúc này. Vui lòng thử lại.");
+        }
+    }
+
+    private static void validateContext(String input, JsonNode context) {
+        if (input == null || input.length() > LlmLimits.INPUT_LENGTH || input.indexOf(0) >= 0
+                || !context.isArray() || context.size() > LlmLimits.RECENT_MESSAGES
+                || (input.isBlank() && context.isEmpty())) {
+            throw new IllegalArgumentException("Invalid suggestion request");
+        }
+        for (var message : context) {
+            String text = message.path("text").textValue();
+            var sender = message.path("senderId");
+            if (message.size() != 3 || !message.path("mine").isBoolean() || !sender.isIntegralNumber()
+                    || !sender.canConvertToLong() || sender.longValue() <= 0
+                    || text == null || text.isBlank() || text.length() > LlmLimits.INPUT_LENGTH || text.indexOf(0) >= 0) {
+                throw new IllegalArgumentException("Invalid context message");
+            }
         }
     }
 }

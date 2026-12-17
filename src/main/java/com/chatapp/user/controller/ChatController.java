@@ -17,7 +17,9 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
+import com.chatapp.common.llm.LlmLimits;
 import com.chatapp.user.auth.AuthFailure;
 import com.chatapp.user.auth.AuthResult;
 import com.chatapp.user.chat.ChatClientChatGateway;
@@ -60,16 +62,23 @@ import javafx.scene.control.ListView;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TextFormatter;
+import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.GridPane;
+import javafx.scene.layout.VBox;
 import javafx.application.Platform;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
+import org.kordamp.ikonli.javafx.FontIcon;
 
 /** Shared conversation screen for direct messages and groups. */
 public class ChatController implements AutoCloseable {
 
     private static final int SEARCH_PAGE_SIZE = 20;
     private static final int MAX_SEARCH_TERM_LENGTH = 4000;
+    private static final Pattern AI_MENTION = Pattern.compile("^\\s*@AI(?:\\s+|$)");
     private static final ZoneId SEARCH_ZONE = ZoneId.systemDefault();
     private static final DateTimeFormatter SEARCH_TIME = DateTimeFormatter
             .ofPattern("dd/MM/yyyy HH:mm").withZone(SEARCH_ZONE);
@@ -95,6 +104,16 @@ public class ChatController implements AutoCloseable {
     private TextField messageInput;
     @FXML
     private Button sendButton;
+    @FXML private FontIcon sendIcon;
+    @FXML private Label aiMention;
+    @FXML private Label aiStatus;
+    @FXML private VBox aiSuggestions;
+    @FXML private VBox aiOptions;
+    private final LlmAssistService llm = new LlmAssistService(UserSession.instance());
+    private final Tooltip sendTooltip = new Tooltip();
+    private boolean aiMode;
+    private boolean aiLoading;
+    private long aiVersion;
     @FXML
     private Label conversationStatus;
     @FXML
@@ -110,25 +129,25 @@ public class ChatController implements AutoCloseable {
     @FXML private Tab searchTab;
     @FXML private GroupSettingsController groupSettingsController;
     @FXML private Button unlockGroupButton;
-    @FXML private Button llmButton;
 
     @FXML private ListView<ChatService.Conversation> conversationList;
     private final List<AutoCloseable> subscriptions = new ArrayList<>();
     private boolean closed;
     private Stage profilePopup;
     private Stage spamReportPopup;
-    private Stage llmPopup;
     private SpamReportController spamReportForm;
     @FXML private TextField searchInput;
     @FXML private ListView<ChatMessageView> searchResults;
     @FXML private Label searchStatus;
     @FXML private Button searchButton;
+    @FXML private Button unlockSearchButton;
     @FXML private Button searchMore;
     @FXML private Button openSearchResultButton;
     private long searchVersion;
     private long conversationVersion;
     private Long searchCursor;
     private Long searchConversation;
+    private GroupCryptoClient searchCrypto;
     private String searchTerm;
     private boolean searchLoading;
     private boolean searchFailed;
@@ -160,6 +179,7 @@ public class ChatController implements AutoCloseable {
     private boolean groupKeyReady;
     private String groupStatus;
     private CompletableFuture<GroupCryptoClient> groupUnlock;
+    private Long pendingGroupJump;
     private Consumer<UserRoute> shellNavigation;
 
     void navigateWithinShell(Consumer<UserRoute> navigation) { shellNavigation = navigation; }
@@ -186,6 +206,32 @@ public class ChatController implements AutoCloseable {
 
     @FXML
     private void initialize() {
+        sendButton.setTooltip(sendTooltip);
+        setAiMode(false);
+        clearAiSuggestions();
+        aiStatus.visibleProperty().bind(aiStatus.textProperty().isNotEmpty());
+        aiStatus.managedProperty().bind(aiStatus.visibleProperty());
+        messageInput.setTextFormatter(new TextFormatter<>(change -> {
+            if (aiMode || !change.isContentChange()) return change;
+            String text = change.getControlNewText();
+            var mention = AI_MENTION.matcher(text);
+            if (mention.find()) {
+                String draft = text.substring(mention.end());
+                change.setRange(0, change.getControlText().length());
+                change.setText(draft);
+                change.selectRange(draft.length(), draft.length());
+                setAiMode(true);
+            }
+            return change;
+        }));
+        messageInput.textProperty().addListener((property, old, text) -> clearAiSuggestions());
+        messageInput.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (aiMode && (event.getCode() == KeyCode.ESCAPE || (event.getCode() == KeyCode.BACK_SPACE
+                    && messageInput.getCaretPosition() == 0 && messageInput.getSelection().getLength() == 0))) {
+                exitAiMode();
+                event.consume();
+            }
+        });
         searchStatus.visibleProperty().bind(searchStatus.textProperty().isNotEmpty());
         searchStatus.managedProperty().bind(searchStatus.visibleProperty());
         messageList.setItems(items);
@@ -199,7 +245,7 @@ public class ChatController implements AutoCloseable {
                 } else {
                     String username = searchSenderUsername(row);
                     String sender = username.isBlank() ? "Người gửi #" + row.senderId() : "@" + username;
-                    String context = searchConversation == null ? "#" + row.conversationId() + " · " : "";
+                    String context = searchConversation == null ? searchContext(row.conversationId()) + " · " : "";
                     setText(context + sender + " · " + SEARCH_TIME.format(row.createdAt()) + "\n" + row.text());
                 }
                 setWrapText(true);
@@ -279,6 +325,8 @@ public class ChatController implements AutoCloseable {
                 return;
             }
             groupRows = result;
+            searchResults.refresh();
+            renderSearchUnlock();
             if (activeGroup != null) {
                 var latest = result.stream().filter(group -> group.conversationId() == activeConversationId).findFirst();
                 if (latest.isPresent()) {
@@ -317,6 +365,9 @@ public class ChatController implements AutoCloseable {
         } else if (departed) {
             removeGroupRow(change.conversationId());
         }
+        if (departed && searchConversation == null && searchTerm != null) {
+            startSearch(searchTerm, null);
+        }
         refreshGroups();
     }
 
@@ -328,46 +379,96 @@ public class ChatController implements AutoCloseable {
     @FXML
     private void sendMessage() {
         if (sendButton.isDisabled()) return;
+        if (aiMode) {
+            requestAiSuggestions();
+            return;
+        }
         presenter.send(messageInput.getText());
         messageInput.clear();
     }
 
-    @FXML boolean openLlmAssist() {
-        if (closed || llmButton.isDisabled()) return false;
-        if (llmPopup != null) {
-            llmPopup.toFront();
-            return true;
+    private void requestAiSuggestions() {
+        if (aiLoading) return;
+        String input = messageInput.getText().strip();
+        if (input.length() > LlmLimits.INPUT_LENGTH || input.indexOf(0) >= 0) {
+            aiStatus.setText("Nội dung AI tối đa " + LlmLimits.INPUT_LENGTH + " ký tự.");
+            return;
         }
-        var loader = new FXMLLoader(ChatController.class.getResource("/fxml/user/llm_assist.fxml"));
-        try {
-            var popup = new Stage();
-            popup.initOwner(llmButton.getScene().getWindow());
-            popup.initModality(Modality.WINDOW_MODAL);
-            popup.setTitle("Trợ lý chat AI");
-            popup.setScene(new Scene(loader.load(), 650, 610));
-            LlmAssistController controller = loader.getController();
-            long conversationId = activeConversationId;
-            long version = conversationVersion;
-            var selection = List.copyOf(messageList.getSelectionModel().getSelectedItems());
-            controller.configure(activeGroup != null && activeGroup.encrypted(), messageInput::getText, selection.size(),
-                    () -> LlmAssistService.selectedContext(conversationId, selection), suggestion -> {
-                        if (closed || version != conversationVersion || sendButton.isDisabled()) return;
-                        messageInput.setText(suggestion.replaceAll("\\R", " "));
-                        messageInput.end();
-                        popup.close();
-                        messageInput.requestFocus();
-                    });
-            popup.setOnHidden(event -> {
-                controller.close();
-                llmPopup = null;
-            });
-            llmPopup = popup;
-            popup.show();
-            return true;
-        } catch (IOException failure) {
-            conversationStatus.setText("Không thể mở trợ lý chat.");
-            return false;
+        long version = ++aiVersion;
+        long conversation = activeConversationId;
+        boolean encrypted = activeGroup != null && activeGroup.encrypted();
+        if (encrypted) {
+            var confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                    "Chia sẻ bản nháp và tối đa 10 tin nhắn gần nhất đã giải mã với nhà cung cấp AI?",
+                    ButtonType.OK, ButtonType.CANCEL);
+            confirm.setTitle("Chia sẻ nội dung nhóm");
+            confirm.setHeaderText(null);
+            confirm.initOwner(messageInput.getScene().getWindow());
+            UserDialogs.style(confirm);
+            if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK || version != aiVersion || closed
+                    || sendButton.isDisabled()) return;
         }
+        aiLoading = true;
+        show(aiSuggestions, false);
+        aiStatus.setText("Đang tạo ba gợi ý…");
+        ChatGateway history = encryptedGateway == null ? gateway : encryptedGateway;
+        llm.recentContext(history, conversation).thenComposeAsync(recent -> {
+            if (closed || version != aiVersion) return CompletableFuture.completedFuture(List.<String>of());
+            return llm.suggestComposer(input, recent, openedUserId, encrypted, true);
+        }, Platform::runLater).whenCompleteAsync((options, failure) -> {
+            if (closed || version != aiVersion) return;
+            aiLoading = false;
+            if (failure != null) {
+                aiStatus.setText(AuthFailure.message(failure));
+                return;
+            }
+            aiStatus.setText("");
+            aiOptions.getChildren().setAll(options.stream().map(option -> {
+                var choice = new Button(option);
+                choice.setMaxWidth(Double.MAX_VALUE);
+                choice.setWrapText(true);
+                choice.getStyleClass().add("chat-ai-option");
+                choice.setAccessibleText("Gửi: " + option);
+                choice.setOnAction(event -> {
+                    if (closed || version != aiVersion || sendButton.isDisabled()) return;
+                    presenter.send(option);
+                    exitAiMode();
+                    messageInput.clear();
+                    messageInput.requestFocus();
+                });
+                return choice;
+            }).toList());
+            show(aiSuggestions, true);
+        }, Platform::runLater);
+    }
+
+    @FXML private void rejectAiSuggestions() {
+        clearAiSuggestions();
+        messageInput.requestFocus();
+    }
+
+    @FXML private void exitAiMode() {
+        setAiMode(false);
+        clearAiSuggestions();
+        messageInput.requestFocus();
+    }
+
+    private void setAiMode(boolean active) {
+        aiMode = active;
+        show(aiMention, active);
+        messageInput.setPromptText(active ? "Nhập bản nháp hoặc yêu cầu cho AI…" : "Nhập tin nhắn hoặc gõ @AI…");
+        String action = active ? "Tạo gợi ý với AI" : "Gửi tin nhắn";
+        sendButton.setAccessibleText(action);
+        sendTooltip.setText(action);
+        sendIcon.setIconLiteral(active ? "fas-magic" : "fas-paper-plane");
+    }
+
+    private void clearAiSuggestions() {
+        aiVersion++;
+        aiLoading = false;
+        aiStatus.setText("");
+        aiOptions.getChildren().clear();
+        show(aiSuggestions, false);
     }
 
     /** Called by friends/search screens once CHAT-01 supplies the conversation id. */
@@ -378,16 +479,26 @@ public class ChatController implements AutoCloseable {
     }
 
     public void openGroup(GroupService.Group group) {
+        openGroup(group, null);
+    }
+
+    private void openGroup(GroupService.Group group, Long messageId) {
         if (activeGroup != null && activeConversationId == group.conversationId() && !members.isEmpty()) return;
-        switchConversation(group.conversationId(), group);
+        switchConversation(group.conversationId(), group, messageId != null);
+        pendingGroupJump = messageId;
+        if (messageId != null) conversationTools.getSelectionModel().select(searchTab);
         peerName.setText(group.groupName());
         groupSettingsController.loadMembers();
         if (groupRows.stream().noneMatch(row -> row.conversationId() == group.conversationId())) refreshGroups();
     }
 
     private void switchConversation(long conversationId, GroupService.Group group) {
+        switchConversation(conversationId, group, false);
+    }
+
+    private void switchConversation(long conversationId, GroupService.Group group, boolean keepSearch) {
         conversationVersion++;
-        boolean clearSearch = group != null || searchConversation != null;
+        boolean clearSearch = !keepSearch && (group != null || searchConversation != null);
         detachConversation();
         activeConversationId = conversationId;
         activeGroup = group;
@@ -405,7 +516,9 @@ public class ChatController implements AutoCloseable {
     }
 
     private void detachConversation() {
-        if (llmPopup != null) llmPopup.close();
+        pendingGroupJump = null;
+        setAiMode(false);
+        clearAiSuggestions();
         presenter.detach();
         if (encryptedGateway != null) {
             encryptedGateway.close();
@@ -439,7 +552,7 @@ public class ChatController implements AutoCloseable {
             if (joined) {
                 groupStatus = null;
                 if (activeGroup.encrypted()) unlockGroup();
-                else presenter.openConversation(activeConversationId);
+                else openGroupHistory();
             } else if (encryptedGateway != null) {
                 prepareGroupKey();
             }
@@ -464,9 +577,18 @@ public class ChatController implements AutoCloseable {
             }
             encryptedGateway = new ChatClientChatGateway(activeConversationId, crypto);
             presenter = createPresenter(encryptedGateway);
-            presenter.openConversation(activeConversationId);
+            openGroupHistory();
             prepareGroupKey();
         }, Platform::runLater);
+    }
+
+    private void openGroupHistory() {
+        presenter.openConversation(activeConversationId);
+        if (pendingGroupJump != null) {
+            long messageId = pendingGroupJump;
+            pendingGroupJump = null;
+            jumpToMessage(messageId);
+        }
     }
 
     private void prepareGroupKey() {
@@ -528,19 +650,21 @@ public class ChatController implements AutoCloseable {
         searchVersion++;
         searchTerm = null;
         searchConversation = null;
+        searchCrypto = null;
         searchCursor = null;
         searchLoading = false;
         searchFailed = false;
         searchMore.setDisable(true);
         searchMatches.clear();
         searchStatus.setText("");
+        renderSearchUnlock();
     }
 
     static boolean validSearchTerm(String term) {
         return term != null && !term.isBlank() && term.length() <= MAX_SEARCH_TERM_LENGTH;
     }
 
-    void searchDirectMessages(String term) {
+    void searchAllMessages(String term) {
         searchInput.setText(term);
         showSearch();
         startSearch(term, null);
@@ -559,7 +683,37 @@ public class ChatController implements AutoCloseable {
         }
         searchConversation = groupConversation;
         searchTerm = term;
+        searchCrypto = groupConversation == null ? UserSession.instance().crypto() : null;
+        renderSearchUnlock();
         loadSearchPage();
+    }
+
+    private void renderSearchUnlock() {
+        show(unlockSearchButton, searchTerm != null && searchConversation == null && searchCrypto == null
+                && groupRows.stream().anyMatch(GroupService.Group::encrypted));
+    }
+
+    @FXML private void unlockSearch() {
+        long version = searchVersion;
+        unlockSearchButton.setDisable(true);
+        if (groupUnlock == null || groupUnlock.isDone()) groupUnlock = CryptoUi.unlock();
+        groupUnlock.whenCompleteAsync((identity, error) -> {
+            if (closed) return;
+            unlockSearchButton.setDisable(false);
+            if (version != searchVersion) return;
+            if (error == null) startSearch(searchTerm, null);
+            else searchStatus.setText(CryptoUi.message(error));
+        }, Platform::runLater);
+    }
+
+    private Optional<GroupService.Group> findGroup(long conversationId) {
+        return groupRows.stream().filter(group -> group.conversationId() == conversationId).findFirst();
+    }
+
+    private String searchContext(long conversationId) {
+        return findGroup(conversationId).map(GroupService.Group::groupName)
+                .or(() -> findPeer(conversationId).map(peer -> "@" + peer.username()))
+                .orElse("#" + conversationId);
     }
 
     @FXML private void filterSearchResults() {
@@ -680,13 +834,21 @@ public class ChatController implements AutoCloseable {
             searchGroupHistory(version, searchCursor, searchTerm.toLowerCase(Locale.ROOT), new ArrayList<>());
             return;
         }
-        gateway.search(null, searchTerm, searchCursor, SEARCH_PAGE_SIZE).whenCompleteAsync((rows, error) -> {
-            if (closed || version!=searchVersion) return;
+        searchGlobalPage(version, searchCursor);
+    }
+
+    private void searchGlobalPage(long version, Long before) {
+        gateway.searchGlobally(searchTerm, before, SEARCH_PAGE_SIZE, searchCrypto).whenCompleteAsync((page, error) -> {
+            if (closed || version != searchVersion) return;
             if (error != null) {
                 showSearchError(error);
                 return;
             }
-            displaySearchResults(rows, rows.isEmpty() ? searchCursor : rows.getLast().messageId(), !rows.isEmpty());
+            if (page.matches().isEmpty() && page.cursor() != null) {
+                searchGlobalPage(version, page.cursor());
+                return;
+            }
+            displaySearchResults(page.matches(), page.cursor(), page.cursor() != null);
         }, Platform::runLater);
     }
 
@@ -740,8 +902,31 @@ public class ChatController implements AutoCloseable {
     @FXML private void openSearchResult() {
         var row = searchResults.getSelectionModel().getSelectedItem();
         if (row == null || row.messageId() == null) return;
-        if (row.conversationId() != activeConversationId) openConversation(row.conversationId());
-        jumpToMessage(row.messageId());
+        if (row.conversationId() == activeConversationId) {
+            if (activeGroup != null && presenter.conversationId() == 0) pendingGroupJump = row.messageId();
+            else jumpToMessage(row.messageId());
+            return;
+        }
+        var group = findGroup(row.conversationId());
+        if (group.isPresent()) {
+            openGroup(group.get(), row.messageId());
+        } else if (groups == null || findPeer(row.conversationId()).isPresent()) {
+            openConversation(row.conversationId());
+            jumpToMessage(row.messageId());
+        } else {
+            long version = conversationVersion;
+            long search = searchVersion;
+            groups.findGroup(row.conversationId()).whenCompleteAsync((result, error) -> {
+                if (closed || version != conversationVersion || search != searchVersion
+                        || !row.equals(searchResults.getSelectionModel().getSelectedItem())) return;
+                if (error != null) searchStatus.setText(AuthFailure.message(error));
+                else if (result.isPresent()) openGroup(result.get(), row.messageId());
+                else {
+                    openConversation(row.conversationId());
+                    jumpToMessage(row.messageId());
+                }
+            }, Platform::runLater);
+        }
     }
 
     @FXML private void hideSelected() {
@@ -909,7 +1094,6 @@ public class ChatController implements AutoCloseable {
         boolean canSend = historyAvailable && presenter.state() != ConversationPresenter.State.LOADING
                 && (group ? !members.isEmpty() && (!encrypted || groupKeyReady) : !mutationBusy);
         sendButton.setDisable(!canSend);
-        llmButton.setDisable(!canSend);
         messageInput.setDisable(!canSend);
         loadOlderButton.setDisable(!historyAvailable);
         var peer = findPeer(activeConversationId);

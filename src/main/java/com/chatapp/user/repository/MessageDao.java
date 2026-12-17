@@ -363,17 +363,39 @@ public final class MessageDao {
 
     /** Literal, case-insensitive substring search, including percent and underscore. */
     public List<Row> search(Connection db, long actor, UUID session, Long conversation,
-                            String term, Long before, int limit) throws SQLException {
-        String sql = "WITH allowed AS (" + ACCESSIBLE_CONVERSATIONS + ") SELECT m.*, " + SENDER_USERNAME + " FROM messages m "
-                + "JOIN allowed a ON a.conversation_id=m.conversation_id WHERE m.body_text IS NOT NULL "
-                + visibility() + " AND strpos(lower(m.body_text),lower(?))>0"
+                            String term, Long before, int limit, boolean includeEncrypted) throws SQLException {
+        String allowedGroups = conversation == null ? """
+                UNION ALL
+                SELECT g.conversation_id FROM chat_groups g
+                JOIN conversation_members cm ON cm.conversation_id=g.conversation_id AND cm.left_at IS NULL
+                JOIN users u ON u.user_id=cm.user_id AND u.status='ACTIVE'
+                WHERE u.user_id=?
+                  AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r USING(role_id)
+                              WHERE ur.user_id=u.user_id AND r.role_code='USER')
+                  AND EXISTS (SELECT 1 FROM user_sessions s WHERE s.session_id=? AND s.user_id=u.user_id
+                              AND s.login_role='USER' AND s.ended_at IS NULL
+                              AND s.started_at>statement_timestamp()-interval '12 hours')
+                """ : "";
+        String sql = "WITH allowed AS (SELECT conversation_id FROM (" + ACCESSIBLE_CONVERSATIONS
+                + ") directs " + allowedGroups + ") SELECT m.*, " + SENDER_USERNAME + " FROM messages m "
+                + "JOIN allowed a ON a.conversation_id=m.conversation_id WHERE "
+                + "(strpos(lower(m.body_text),lower(?))>0"
+                + (includeEncrypted && conversation == null ? " OR m.ciphertext IS NOT NULL" : "") + ") "
+                + visibility()
                 + (conversation == null ? "" : " AND m.conversation_id=?")
                 + (before == null ? "" : " AND m.message_id<?") + " ORDER BY m.message_id DESC LIMIT ?";
         try (var q = db.prepareStatement(sql)) {
             q.setLong(1,actor); q.setLong(2,actor); q.setLong(3,actor); q.setLong(4,0);
             q.setObject(5,session); q.setInt(6,Integer.MAX_VALUE);
-            q.setLong(7,actor); q.setLong(8,actor); q.setLong(9,actor); q.setString(10,term);
-            int i=11;
+            int i = 7;
+            if (conversation == null) {
+                q.setLong(i++, actor);
+                q.setObject(i++, session);
+            }
+            q.setString(i++, term);
+            q.setLong(i++, actor);
+            q.setLong(i++, actor);
+            q.setLong(i++, actor);
             if (conversation != null) q.setLong(i++,conversation);
             if (before != null) q.setLong(i++,before);
             q.setInt(i,limit);

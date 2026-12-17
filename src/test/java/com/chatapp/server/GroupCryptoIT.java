@@ -321,6 +321,13 @@ class GroupCryptoIT {
                 sends(bob,b,group,"encrypted live event");
                 assertEquals("encrypted live event",received.get(10,TimeUnit.SECONDS));
             }
+            assertTrue(gateway.searchGlobally("GATEWAY", null, 1, null).join().matches().isEmpty());
+            var skipped = gateway.searchGlobally("GATEWAY", null, 1, automatic).join();
+            assertTrue(skipped.matches().isEmpty());
+            assertNotNull(skipped.cursor());
+            var matched = gateway.searchGlobally("GATEWAY", skipped.cursor(), 1, automatic).join();
+            assertEquals(ack.messageId(), matched.matches().getFirst().messageId());
+            assertEquals(group, matched.matches().getFirst().conversationId());
             execute("UPDATE messages SET ciphertext=set_byte(ciphertext,0,get_byte(ciphertext,0)#1) WHERE message_id="+ack.messageId());
             assertTrue(gateway.history(group,null,30).join().get(0).text().startsWith("[Không thể giải mã"));
         } finally {gateway.close();uiSession.clear();heartbeat.close();}

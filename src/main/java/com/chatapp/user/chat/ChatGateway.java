@@ -52,6 +52,14 @@ public interface ChatGateway extends AutoCloseable {
         return CompletableFuture.failedFuture(new UnsupportedOperationException("Search unavailable"));
     }
 
+    /** The cursor tracks scanned rows, including encrypted rows that did not match. */
+    record SearchPage(List<ChatMessageView> matches, Long cursor) { }
+
+    default CompletableFuture<SearchPage> searchGlobally(String term, Long before, int limit, GroupCryptoClient crypto) {
+        return search(null, term, before, limit)
+                .thenApply(rows -> new SearchPage(rows, rows.isEmpty() ? null : rows.getLast().messageId()));
+    }
+
     default AutoCloseable onReconnect(Runnable listener) { return () -> {}; }
 
     /** Registers a listener for pushed CHAT_MESSAGE events on the current session. */

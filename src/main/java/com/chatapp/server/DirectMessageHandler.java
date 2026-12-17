@@ -41,9 +41,14 @@ public final class DirectMessageHandler {
             }
 
             if (type.equals("CHAT_SEARCH")) {
+                var includeEncrypted = payload.path("includeEncrypted");
+                if (!includeEncrypted.isMissingNode() && !includeEncrypted.isBoolean()) {
+                    throw new IllegalArgumentException("Invalid includeEncrypted flag");
+                }
                 // Newest id first; trim the tail and return the last retained id as cursor.
                 return pagePacket(service.search(actor, session, cursor(payload,"conversationId"),
-                        text(payload,"term"), cursor(payload,"beforeMessageId"), limit(payload)), true);
+                        text(payload,"term"), cursor(payload,"beforeMessageId"), limit(payload),
+                        includeEncrypted.asBoolean()), true);
             }
             long conversation = positive(payload, "conversationId");
             if (type.equals("CHAT_HIDE")) {

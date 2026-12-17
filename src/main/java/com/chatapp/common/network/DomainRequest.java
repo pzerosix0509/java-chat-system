@@ -29,7 +29,7 @@ public enum DomainRequest {
     ADMIN_GET_SPAM_REPORT(AdminSpamDetail.class), ADMIN_REVIEW_SPAM_REPORT(AdminSpamReview.class), ADMIN_LIST_NEW_USERS(AdminRegistrationStats.class), ADMIN_LIST_FRIEND_COUNTS(AdminFriendStats.class),
     ADMIN_LIST_ACTIVE_USERS(AdminActivityStats.class),
     ADMIN_GET_MONTHLY_STATISTICS(AdminMonthlyStats.class), ADMIN_GET_DASHBOARD_SUMMARY(AdminDashboardSummary.class),
-    LLM_REWRITE(Rewrite.class);
+    LLM_REWRITE(Rewrite.class), LLM_SUGGEST(Suggest.class);
 
     public record AdminGroupList(String keyword, String sortBy, String direction, long offset) {}
     public record AdminGroupDetail(long conversationId, long afterUserId) {}
@@ -85,7 +85,12 @@ public enum DomainRequest {
     public record Sync(long conversationId, Long afterMessageId, int limit) {}
     public record ConversationList(Long afterConversationId, int limit) {}
     public record Hide(long conversationId, java.util.List<Long> messageIds) {}
-    public record MessageSearch(Long conversationId, String term, Long beforeMessageId, int limit) {}
+    public record MessageSearch(Long conversationId, String term, Long beforeMessageId, int limit,
+                                boolean includeEncrypted) {
+        public MessageSearch(Long conversationId, String term, Long beforeMessageId, int limit) {
+            this(conversationId, term, beforeMessageId, limit, false);
+        }
+    }
     public record History(long conversationId, Long beforeMessageId, int limit) {}
     public record GroupId(long conversationId) {}
     public record GroupCreate(String groupName, java.util.List<String> memberUsernames,boolean encrypted) {
@@ -103,4 +108,6 @@ public enum DomainRequest {
     public record EncryptedSend(long conversationId,String clientMessageId,String ciphertext,String nonce,String algorithm,int keyVersion) {}
     public record SpamReport(long reportedUserId, Long messageId, String reason) {}
     public record Rewrite(String text) {}
+    public record Suggest(String input, List<ChatContextMessage> context) {}
+    public record ChatContextMessage(boolean mine, long senderId, String text) {}
 }

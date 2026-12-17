@@ -160,13 +160,8 @@ public class MainLayoutController {
         dialog.showAndWait().ifPresent(text -> {
             if (detached) return;
             showRoute(UserRoute.CHAT);
-            if (chat != null) chat.searchDirectMessages(text);
+            if (chat != null) chat.searchAllMessages(text);
         });
-    }
-
-    @FXML
-    private void handleLlmAssist() {
-        if (chat == null || !chat.openLlmAssist()) showRoute(UserRoute.LLM_ASSIST);
     }
 
     @FXML

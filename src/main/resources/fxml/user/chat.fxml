@@ -6,6 +6,7 @@
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ListView?>
+<?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.Tab?>
 <?import javafx.scene.control.TabPane?>
 <?import javafx.scene.control.TextField?>
@@ -33,7 +34,6 @@
 
     <VBox minWidth="0" prefWidth="720" spacing="10" styleClass="chat-center-panel,portal-panel" HBox.hgrow="ALWAYS">
         <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
-            <Button fx:id="llmButton" text="Trợ lý AI" onAction="#openLlmAssist" />
             <VBox spacing="3" minWidth="0" HBox.hgrow="ALWAYS">
                 <Label fx:id="peerName" styleClass="chat-header-name" text="Chưa chọn hội thoại" wrapText="true" />
                 <Label fx:id="conversationStatus" styleClass="chat-header-status" text="Chưa mở hội thoại." wrapText="true" />
@@ -54,10 +54,18 @@
             <placeholder><Label text="Chưa có tin nhắn." /></placeholder>
         </ListView>
 
+        <Label fx:id="aiStatus" wrapText="true" styleClass="portal-hint" />
+        <VBox fx:id="aiSuggestions" spacing="6">
+            <ScrollPane fitToWidth="true" maxHeight="180" hbarPolicy="NEVER">
+                <content><VBox fx:id="aiOptions" spacing="6" /></content>
+            </ScrollPane>
+            <Button fx:id="rejectAiButton" text="Bỏ gợi ý" onAction="#rejectAiSuggestions" />
+        </VBox>
         <HBox alignment="CENTER_LEFT" fillHeight="false" spacing="8">
+            <Label fx:id="aiMention" text="\@AI" styleClass="chat-ai-mention" />
             <TextField fx:id="messageInput" maxWidth="Infinity" onAction="#sendMessage" promptText="Nhập tin nhắn…" styleClass="chat-message-input" HBox.hgrow="ALWAYS" />
             <Button fx:id="sendButton" accessibleText="Gửi tin nhắn" focusTraversable="false" onAction="#sendMessage" styleClass="chat-send-button,portal-primary">
-                <graphic><FontIcon iconLiteral="fas-paper-plane" iconSize="14" /></graphic>
+                <graphic><FontIcon fx:id="sendIcon" iconLiteral="fas-paper-plane" iconSize="14" /></graphic>
             </Button>
         </HBox>
         <FlowPane fx:id="directActions" hgap="8" vgap="6">
@@ -83,6 +91,8 @@
                             <Button fx:id="searchSortButton" text="Sắp xếp" onAction="#sortSearchResults" />
                         </HBox>
                         <Label fx:id="searchStatus" wrapText="true" styleClass="portal-hint" />
+                        <Button fx:id="unlockSearchButton" text="Mở khóa để tìm trong nhóm mã hóa"
+                                onAction="#unlockSearch" />
                         <ListView fx:id="searchResults" VBox.vgrow="ALWAYS">
                             <placeholder><Label text="Chưa có kết quả tìm kiếm." wrapText="true" /></placeholder>
                         </ListView>

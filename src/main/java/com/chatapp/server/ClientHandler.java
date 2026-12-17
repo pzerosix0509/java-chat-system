@@ -43,7 +43,7 @@ final class ClientHandler implements MessageRouter.Events {
             }
             if (request == null) return;
             switch (request.path("type").asText()) {
-                case "LLM_REWRITE" -> dispatchLlm(request);
+                case "LLM_REWRITE", "LLM_SUGGEST" -> dispatchLlm(request);
                 case "AUTH_LOGIN", "AUTH_REGISTER", "AUTH_RESUME", "AUTH_LOGOUT" -> {
                     finishLlmBeforeSessionChange();
                     sendResponse(router.route(request, this));

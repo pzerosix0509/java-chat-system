@@ -200,3 +200,15 @@
     -fx-font-size: 10px;
     -fx-text-fill: #000000;
 }
+.chat-ai-mention {
+    -fx-text-fill: -brand-orange;
+    -fx-font: bold 13px "System";
+    -fx-background-color: -brand-orange-soft;
+    -fx-background-radius: 6;
+    -fx-padding: 5 8;
+}
+
+.chat-ai-option {
+    -fx-alignment: center-left;
+    -fx-text-alignment: left;
+}

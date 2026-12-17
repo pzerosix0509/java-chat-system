@@ -32,7 +32,6 @@
                             <MenuItem text="Người đã chặn" onAction="#handleBlockedUsers" />
                             <SeparatorMenuItem />
                             <MenuItem text="Tìm tin nhắn" onAction="#handleTools" />
-                            <MenuItem text="Trợ lý chat AI" onAction="#handleLlmAssist" />
                             <MenuItem text="Báo cáo spam" onAction="#handleSpamReport" />
                         </items>
                     </MenuButton>
